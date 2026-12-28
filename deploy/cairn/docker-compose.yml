@@ -1,0 +1,48 @@
+name: cairn
+
+x-cairn-runtime: &cairn-runtime
+  image: cairn-runtime:local
+  build:
+    context: "${CAIRN_SOURCE:?set CAIRN_SOURCE to a Cairn source checkout}"
+    dockerfile: Dockerfile
+  restart: unless-stopped
+
+services:
+  cairn-server:
+    <<: *cairn-runtime
+    container_name: cairn-server
+    command: ["uv", "run", "cairn", "serve", "--host", "0.0.0.0", "--no-access-log"]
+    ports:
+      - "127.0.0.1:${CAIRN_PORT:-8000}:8000"
+    volumes:
+      - ./datas:/root/.local/share/cairn
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/projects', timeout=5)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 3s
+    networks: [cairn, egress]
+
+  cairn-dispatcher:
+    <<: *cairn-runtime
+    container_name: cairn-dispatcher
+    command: ["uv", "run", "cairn", "dispatch", "--config", "dispatch.yaml"]
+    depends_on:
+      cairn-server:
+        condition: service_healthy
+    volumes:
+      - ./dispatch.yaml:/cairn/dispatch.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [cairn, egress]
+
+networks:
+  cairn:
+    name: cairn-net
+    internal: true
+  egress:
+    name: cairn-egress

@@ -1,0 +1,225 @@
+name: Docker Images
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/strix/**"
+      - "deploy/metis/**"
+      - "deploy/deepsec/**"
+      - "go.mod"
+      - "go.sum"
+      - "cmd/**"
+      - "internal/**"
+      - "web/**"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  verify:
+    name: Build and scan ${{ matrix.image }} (PR)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: orbitscale
+            context: .
+            file: Dockerfile
+          - image: orbitscale-strix-bridge
+            context: .
+            file: deploy/strix/Dockerfile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build local image for verification
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: local/${{ matrix.image }}:pr
+          build-args: |
+            VERSION=pr
+            COMMIT=${{ github.sha }}
+            DATE=pr
+          cache-from: type=gha,scope=${{ matrix.image }}-amd64
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-amd64
+
+      - name: Install trivy
+        env:
+          TRIVY_VERSION: "0.77.0"
+          TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+        run: |
+          set -euo pipefail
+          tarball="$RUNNER_TEMP/trivy.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o "$tarball" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$tarball" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/trivy-bin" trivy
+
+      - name: Scan built image for fixable critical vulnerabilities
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+          TRIVY_NO_PROGRESS: "true"
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/trivy-bin/trivy" image \
+            --quiet \
+            --disable-telemetry \
+            --skip-version-check \
+            --ignore-unfixed \
+            --severity CRITICAL \
+            --exit-code 1 \
+            --format sarif \
+            --output "trivy-${IMAGE_NAME}.sarif" \
+            "local/${IMAGE_NAME}:pr"
+
+      - name: Upload Trivy image SARIF artifact
+        if: ${{ always() && hashFiles(format('trivy-{0}.sarif', matrix.image)) != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-image-${{ matrix.image }}-sarif
+          path: trivy-${{ matrix.image }}.sarif
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Trivy image SARIF to code scanning
+        if: ${{ always() && hashFiles(format('trivy-{0}.sarif', matrix.image)) != '' && github.event.repository.private != true && github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-${{ matrix.image }}.sarif
+          category: trivy-image-${{ matrix.image }}
+
+  publish:
+    name: Build and push ${{ matrix.image }}
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: orbitscale
+            context: .
+            file: Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - image: orbitscale-strix-bridge
+            context: .
+            file: deploy/strix/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - image: orbitscale-metis
+            context: deploy/metis
+            file: deploy/metis/Dockerfile
+            platforms: linux/amd64
+          - image: orbitscale-deepsec
+            context: deploy/deepsec
+            file: deploy/deepsec/Dockerfile
+            platforms: linux/amd64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve image metadata inputs
+        id: repo
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          short_sha="${GITHUB_SHA:0:7}"
+          {
+            printf 'image_ref=%s/%s/%s\n' "$REGISTRY" "$owner" "$IMAGE_NAME"
+            printf 'build_date=%s\n' "$build_date"
+            printf 'short_sha=%s\n' "$short_sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        if: ${{ contains(matrix.platforms, 'arm64') }}
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.repo.outputs.image_ref }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: ${{ matrix.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ steps.repo.outputs.short_sha }}
+            DATE=${{ steps.repo.outputs.build_date }}
+
+      - name: Attest build provenance
+        if: ${{ github.event.repository.private != true }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.repo.outputs.image_ref }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

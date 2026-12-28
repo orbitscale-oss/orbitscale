@@ -1,0 +1,163 @@
+# DeepAudit code-review backend for Orbitscale.
+# Derived from upstream DeepAudit v4.0.5 docker-compose.prod.yml with
+# non-conflicting loopback host ports, internal Postgres/Redis, persistent
+# volumes, Docker sandbox socket, and provider-neutral OpenAI-compatible LLM
+# defaults.
+#
+# Start:
+#   cp deploy/deepaudit/.env.example deploy/deepaudit/.env
+#   # fill SECRET_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD, BOOTSTRAP_ADMIN_*,
+#   # LLM_API_KEY, and provider base/model; never commit .env.
+#   docker compose --env-file deploy/deepaudit/.env -f deploy/deepaudit/docker-compose.yml up -d
+#
+# Upstream source can also be built locally instead of using GHCR images by
+# adding an override compose file with build contexts pointing at your own
+# DeepAudit checkout (see deploy/deepaudit/README.md).
+
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    volumes:
+      - deepaudit_postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/deepaudit/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-deepaudit}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - deepaudit-network
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/deepaudit/.env}"]
+    environment:
+      REDISCLI_AUTH: "${REDIS_PASSWORD}"
+    volumes:
+      - deepaudit_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli --raw ping | grep -qx PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - deepaudit-network
+
+  db-migrate:
+    image: ${DEEPAUDIT_BACKEND_IMAGE:-ghcr.io/lintsinghua/deepaudit-backend:v4.0.5}
+    restart: "no"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set a persistent SECRET_KEY (openssl rand -hex 32)}
+      ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:-}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-deepaudit}
+    command: [".venv/bin/alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - deepaudit-network
+
+  backend:
+    image: ${DEEPAUDIT_BACKEND_IMAGE:-ghcr.io/lintsinghua/deepaudit-backend:v4.0.5}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - deepaudit_uploads:/app/uploads
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "127.0.0.1:${DEEPAUDIT_BACKEND_PORT:-8795}:8000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set a persistent SECRET_KEY (openssl rand -hex 32)}
+      ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:-}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-deepaudit}
+      REDIS_URL: redis://redis:6379/0
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      AGENT_ENABLED: "true"
+      SANDBOX_ENABLED: ${SANDBOX_ENABLED:-true}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/lintsinghua/deepaudit-sandbox:v4.0.5}
+      SANDBOX_NETWORK_DISABLED: ${SANDBOX_NETWORK_DISABLED:-true}
+      SANDBOX_MEMORY_LIMIT: ${SANDBOX_MEMORY_LIMIT:-512m}
+      SANDBOX_CPU_LIMIT: ${SANDBOX_CPU_LIMIT:-1.0}
+      SANDBOX_TIMEOUT: ${SANDBOX_TIMEOUT:-60}
+      ZIP_STORAGE_PATH: /app/uploads/zip_files
+      ZIP_MAX_EXTRACTED_BYTES: ${ZIP_MAX_EXTRACTED_BYTES:-2147483648}
+      ZIP_MAX_FILE_BYTES: ${ZIP_MAX_FILE_BYTES:-52428800}
+      ZIP_MAX_ENTRIES: ${ZIP_MAX_ENTRIES:-50000}
+      MAX_ANALYZE_FILES: ${MAX_ANALYZE_FILES:-0}
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-3}
+      LLM_GAP_MS: ${LLM_GAP_MS:-2000}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      PUBLIC_REGISTRATION_ENABLED: ${PUBLIC_REGISTRATION_ENABLED:-false}
+      # Provider-neutral OpenAI-compatible endpoint and model.
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai_compatible}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-150}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+      ALLOW_CUSTOM_MODEL_ENDPOINTS: ${ALLOW_CUSTOM_MODEL_ENDPOINTS:-true}
+      MODEL_ALLOWED_ENDPOINTS: ${MODEL_ALLOWED_ENDPOINTS:-https://api.openai.com/v1}
+      OUTPUT_LANGUAGE: ${OUTPUT_LANGUAGE:-zh-CN}
+      AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-1800}
+      GIT_ALLOWED_HOSTS: ${GIT_ALLOWED_HOSTS:-}
+      SSH_ALLOWED_HOSTS: ${SSH_ALLOWED_HOSTS:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
+      # Disable inherited proxy variables inside the container.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""
+      ALL_PROXY: ""
+      NO_PROXY: "*"
+      no_proxy: "*"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+    networks:
+      - deepaudit-network
+
+  frontend:
+    image: ${DEEPAUDIT_FRONTEND_IMAGE:-ghcr.io/lintsinghua/deepaudit-frontend:v4.0.5}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEEPAUDIT_FRONTEND_PORT:-8796}:80"
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "*"
+    depends_on:
+      - backend
+    networks:
+      - deepaudit-network
+
+  sandbox-pull:
+    image: ${SANDBOX_IMAGE:-ghcr.io/lintsinghua/deepaudit-sandbox:v4.0.5}
+    restart: "no"
+    command: ["echo", "DeepAudit sandbox image ready"]
+    networks:
+      - deepaudit-network
+
+networks:
+  deepaudit-network:
+    driver: bridge
+
+volumes:
+  deepaudit_postgres_data:
+  deepaudit_redis_data:
+  deepaudit_uploads:

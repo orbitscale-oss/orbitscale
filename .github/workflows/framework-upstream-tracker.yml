@@ -1,0 +1,47 @@
+name: Framework Upstream Tracker
+
+# Periodically audits every integrated upstream security framework declared in
+# deploy/frameworks.json for new releases, registry versions, or commits ahead
+# of Orbitscale's pinned baselines, and maintains a strict integration-audit
+# issue whenever updates are available.
+
+on:
+  schedule:
+    # Every 3 days at 06:17 UTC.
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+    inputs:
+      force_issue:
+        description: Open or update the tracking issue even if all frameworks are up to date
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: framework-upstream-tracker
+  cancel-in-progress: false
+
+jobs:
+  track-frameworks:
+    name: Audit upstream framework releases and commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FORCE_ISSUE: ${{ inputs.force_issue && 'true' || 'false' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify framework manifest pins
+        run: bash scripts/check-framework-upstreams.sh --verify-manifest
+
+      - name: Check upstream frameworks and sync tracking issue
+        run: bash scripts/check-framework-upstreams.sh --sync-issue

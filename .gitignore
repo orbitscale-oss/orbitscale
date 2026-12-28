@@ -1,0 +1,41 @@
+# binaries and build output
+/bin/
+/orbitscale
+*.test
+*.out
+coverage.*
+*.tsbuildinfo
+
+# local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# runtime data
+/data/
+/tmp/
+deploy/cairn/datas/
+deploy/cairn/dispatch.yaml
+deploy/vulnhunter/repos/
+deploy/vulnhunter/workspaces/
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/
+
+# notes / landing experiments
+.landing-variants/
+
+# dependencies and web build/test artifacts
+node_modules/
+web/node_modules/
+web/.vite/
+web/tsconfig.tsbuildinfo
+web/test-results/
+web/playwright-report/
+web/blob-report/
+playwright-report/
+test-results/

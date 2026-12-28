@@ -1,0 +1,232 @@
+{
+  "schema_version": 1,
+  "frameworks": [
+    {
+      "id": "artex",
+      "name": "ARTEX",
+      "upstream_repo": "BaaRai/ARTEX",
+      "upstream_branch": "main",
+      "pinned_ref": "v0.7.2",
+      "pinned_commit": "1418228fc374b9df6bcb2fa1dded695571bf7ceb",
+      "deploy_files": [
+        "deploy/README.md",
+        "docs/artex.md",
+        ".env.example"
+      ],
+      "integration_packages": [
+        "./internal/artex/...",
+        "./internal/artexsync/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "REST API auth & session endpoints",
+        "Task lifecycle (create/control/extend/goals/sync)",
+        "Findings, assets, usage/token ledger, and trace event schemas",
+        "Worker & egress-proxy container image compatibility"
+      ],
+      "pin_assertions": []
+    },
+    {
+      "id": "cairn",
+      "name": "Cairn",
+      "upstream_repo": "oritera/Cairn",
+      "upstream_branch": "main",
+      "pinned_ref": "8e7e0ea",
+      "pinned_commit": "8e7e0ea67552383851dfcabfba0c4e9c8d007878",
+      "deploy_files": [
+        "deploy/cairn/docker-compose.yml",
+        "deploy/cairn/dispatch.example.yaml",
+        "deploy/cairn/README.md",
+        "docs/cairn.md"
+      ],
+      "integration_packages": [
+        "./internal/cairn/...",
+        "./internal/cairnsync/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "Project, fact, hint, intent, and reasoning REST API shapes",
+        "dispatch.yaml schema and worker container digest in deploy/cairn/dispatch.example.yaml",
+        "uv run cairn serve / dispatch CLI flags"
+      ],
+      "pin_assertions": [
+        {
+          "file": "docs/cairn.md",
+          "contains": "8e7e0ea"
+        }
+      ]
+    },
+    {
+      "id": "deepaudit",
+      "name": "DeepAudit",
+      "upstream_repo": "lintsinghua/DeepAudit",
+      "upstream_branch": "master",
+      "pinned_ref": "v4.0.5",
+      "pinned_commit": "65d4a576bdfada56283254e8c4b8d67886e0aa3a",
+      "deploy_files": [
+        "deploy/deepaudit/docker-compose.yml",
+        "deploy/deepaudit/.env.example",
+        "deploy/deepaudit/README.md",
+        "docs/deepaudit.md"
+      ],
+      "integration_packages": [
+        "./internal/deepaudit/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "Backend/frontend/sandbox GHCR image tags (DEEPAUDIT_*_IMAGE, SANDBOX_IMAGE)",
+        "FastAPI auth, project/repository, rule, task, and paginated event endpoints",
+        "SSE stream format and zip repository staging contract"
+      ],
+      "pin_assertions": [
+        {
+          "file": "deploy/deepaudit/docker-compose.yml",
+          "contains": "ghcr.io/lintsinghua/deepaudit-backend:v4.0.5"
+        },
+        {
+          "file": "deploy/deepaudit/.env.example",
+          "contains": "DEEPAUDIT_BACKEND_IMAGE=ghcr.io/lintsinghua/deepaudit-backend:v4.0.5"
+        }
+      ]
+    },
+    {
+      "id": "deepsec",
+      "name": "DeepSec",
+      "upstream_repo": "vercel-labs/deepsec",
+      "upstream_branch": "main",
+      "package_registry": "npm:deepsec",
+      "pinned_ref": "2.3.16",
+      "pinned_package_version": "2.3.16",
+      "pinned_commit": "631c499e3a5ee0c520d4f68a7f9fe40f66d9b75d",
+      "deploy_files": [
+        "deploy/deepsec/Dockerfile",
+        "deploy/deepsec/patch-cli.py",
+        "deploy/deepsec/README.md",
+        "docs/deepsec.md"
+      ],
+      "integration_packages": [
+        "./internal/deepsec/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "npm deepsec CLI flags (--headless, --output jsonl, --ai-provider, --ai-base-url)",
+        "deploy/deepsec/patch-cli.py compatibility against dist/cli.mjs",
+        "JSONL event, finding, and token usage output format"
+      ],
+      "pin_assertions": [
+        {
+          "file": "deploy/deepsec/Dockerfile",
+          "contains": "ARG DEEPSEC_VERSION=2.3.16"
+        }
+      ]
+    },
+    {
+      "id": "metis",
+      "name": "Metis",
+      "upstream_repo": "arm/metis",
+      "upstream_branch": "main",
+      "pinned_ref": "metis-v2.2.0",
+      "pinned_commit": "a3e3f97d9cf89e4f7bc917ab9bfa0b303ddfa1d2",
+      "deploy_files": [
+        "deploy/metis/Dockerfile",
+        "deploy/metis/docker-compose.yml",
+        "deploy/metis/README.md",
+        "docs/metis.md"
+      ],
+      "integration_packages": [
+        "./internal/metis/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "metis.yaml schema, Chroma/Postgres/Qdrant backend flags, and --log-workflow-debug NDJSON format",
+        "Interactive/review/triage CLI subcommands and exit semantics",
+        "OpenAI-compatible model and embeddings config fields"
+      ],
+      "pin_assertions": [
+        {
+          "file": "deploy/metis/Dockerfile",
+          "contains": "ARG METIS_REF=metis-v2.2.0"
+        }
+      ]
+    },
+    {
+      "id": "pentagi",
+      "name": "PentAGI",
+      "upstream_repo": "vxcontrol/pentagi",
+      "upstream_branch": "main",
+      "pinned_ref": "v2.3.0",
+      "pinned_commit": "bfe9bf15a5748c71d265cad6c1ef8eab293ce98b",
+      "deploy_files": [
+        "deploy/README.md",
+        "docs/pentagi.md",
+        ".env.example"
+      ],
+      "integration_packages": [
+        "./internal/pentagi/...",
+        "./internal/pentagisync/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "REST/GraphQL flow, task, subtask, assistant, and terminal log schemas",
+        "Provider/model configuration, tool-call budgets, and approval endpoints",
+        "WebSocket/stream event framing and token usage accounting"
+      ],
+      "pin_assertions": []
+    },
+    {
+      "id": "shannon",
+      "name": "Shannon",
+      "upstream_repo": "KeygraphHQ/shannon",
+      "upstream_branch": "main",
+      "pinned_ref": "v3.7.0",
+      "pinned_commit": "ccd96a286f635c6d1d7ccab1e353f7146ed81fc0",
+      "deploy_files": [
+        "deploy/shannon/docker-compose.yml",
+        "deploy/shannon/README.md",
+        "docs/shannon.md",
+        ".env.example"
+      ],
+      "integration_packages": [
+        "./internal/shannon/...",
+        "./internal/shannonsync/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "ORBITSCALE_SHANNON_IMAGE and ORBITSCALE_SHANNON_TEMPORAL_IMAGE pinned digests",
+        "Temporal workflow names, task queues, and deliverable/report file layout",
+        "OpenAI-compatible endpoint env vars and sandbox mount layout"
+      ],
+      "pin_assertions": []
+    },
+    {
+      "id": "strix",
+      "name": "Strix",
+      "upstream_repo": "usestrix/strix",
+      "upstream_branch": "main",
+      "package_registry": "pypi:strix-agent",
+      "pinned_ref": "v1.8.1",
+      "pinned_package_version": "1.8.1",
+      "pinned_commit": "0ac7e0ee646a00a29edbd771ef265141e39dc207",
+      "deploy_files": [
+        "deploy/strix/Dockerfile",
+        "cmd/strix-wrapper/main.go",
+        "cmd/strix-wrapper/control_driver.py",
+        "docker-compose.yml",
+        "docs/strix.md",
+        ".env.example"
+      ],
+      "integration_packages": [
+        "./internal/strix/...",
+        "./internal/strixsync/...",
+        "./cmd/strix-wrapper/...",
+        "./internal/api/..."
+      ],
+      "contract_surfaces": [
+        "strix-agent PyPI CLI flags, control_driver.py hooks, and event stream JSON",
+        "STRIX_IMAGE sandbox digest compatibility (ghcr.io/usestrix/strix-sandbox)",
+        "LLM usage summary, findings/vulnerabilities, and approval/steering APIs"
+      ],
+      "pin_assertions": []
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+services:
+  metis:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        METIS_GIT_URL: ${METIS_GIT_URL:-https://github.com/arm/metis.git}
+        METIS_REF: ${METIS_REF:-metis-v2.2.0}
+    image: ${ORBITSCALE_METIS_IMAGE:-ghcr.io/orbitscale-oss/orbitscale-metis:latest}
+    restart: unless-stopped
+    environment:
+      # The CLI reads OPENAI_API_KEY. The Orbitscale server passes the key into
+      # each isolated CLI process; mounts remain private to the server account.
+      OPENAI_API_KEY: ${ORBITSCALE_METIS_API_KEY:-}
+      OPENAI_BASE_URL: ${ORBITSCALE_METIS_BASE_URL:-https://api.openai.com/v1}
+      ORBITSCALE_METIS_MODEL: ${ORBITSCALE_METIS_MODEL:-gpt-4o-mini}
+      ORBITSCALE_METIS_BASE_URL: ${ORBITSCALE_METIS_BASE_URL:-https://api.openai.com/v1}
+      ORBITSCALE_METIS_EMBEDDING_MODEL: ${ORBITSCALE_METIS_EMBEDDING_MODEL:-text-embedding-3-large}
+      ORBITSCALE_METIS_EMBEDDING_BASE_URL: ${ORBITSCALE_METIS_EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      ORBITSCALE_METIS_REPO_ROOT: /var/lib/orbitscale/metis/repos
+      ORBITSCALE_METIS_WORKSPACE_ROOT: /var/lib/orbitscale/metis/workspaces
+      ORBITSCALE_METIS_CHROMA_DIR: /var/lib/orbitscale/metis/chroma
+      ORBITSCALE_METIS_BACKEND: ${ORBITSCALE_METIS_BACKEND:-chroma}
+      ORBITSCALE_METIS_CHECKPOINTS: ${ORBITSCALE_METIS_CHECKPOINTS:-true}
+      ORBITSCALE_METIS_TIMEOUT: ${ORBITSCALE_METIS_TIMEOUT:-0}
+      ORBITSCALE_METIS_CONCURRENCY: ${ORBITSCALE_METIS_CONCURRENCY:-0}
+      ORBITSCALE_METIS_MAX_WORKERS: ${ORBITSCALE_METIS_MAX_WORKERS:-0}
+    volumes:
+      # Mount the same repository/workspace volumes used by Orbitscale.
+      - metis-repos:/var/lib/orbitscale/metis/repos
+      - metis-workspaces:/var/lib/orbitscale/metis/workspaces
+      - metis-chroma:/var/lib/orbitscale/metis/chroma
+    command: ["metis", "--version"]
+    profiles: ["metis"]
+
+volumes:
+  metis-repos:
+  metis-workspaces:
+  metis-chroma:
