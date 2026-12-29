@@ -59,7 +59,7 @@ func (s *Store) ListWaitlistSignups(ctx context.Context, limit int) ([]WaitlistS
 		return nil, 0, err
 	}
 	defer rows.Close()
-	out := make([]WaitlistSignup, 0, limit)
+	out := make([]WaitlistSignup, 0)
 	for rows.Next() {
 		var item WaitlistSignup
 		if err := rows.Scan(&item.ID, &item.Email, &item.Source, &item.CreatedAt); err != nil {

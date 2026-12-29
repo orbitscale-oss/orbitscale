@@ -415,9 +415,9 @@ func (c *Client) AddRepository(ctx context.Context, orgID string, req Repository
 			return "", err
 		}
 	}
-	branch := strings.TrimSpace(req.Branch)
-	if strings.ContainsAny(branch, "\x00\r\n") || strings.HasPrefix(branch, "-") {
-		return "", errors.New("repository branch is invalid")
+	branch, err := cleanGitBranch(req.Branch)
+	if err != nil {
+		return "", err
 	}
 	finalPath := filepath.Join(orgRoot, name)
 	if _, statErr := os.Stat(finalPath); statErr == nil {
@@ -426,7 +426,7 @@ func (c *Client) AddRepository(ctx context.Context, orgID string, req Repository
 	tempPath := filepath.Join(orgRoot, ".clone-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	args := []string{"clone", "--depth", "1", "--single-branch"}
 	if branch != "" {
-		args = append(args, "--branch", branch)
+		args = append(args, "--branch="+branch)
 	}
 	args = append(args, "--", parsed.String(), tempPath)
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -448,6 +448,29 @@ func (c *Client) AddRepository(ctx context.Context, orgID string, req Repository
 		return "", fmt.Errorf("repository could not be stored: %w", err)
 	}
 	return name, nil
+}
+
+const gitBranchAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-"
+
+func cleanGitBranch(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if len(raw) > 200 || strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "/") ||
+		strings.HasSuffix(raw, "/") || strings.HasSuffix(raw, ".lock") ||
+		strings.Contains(raw, "..") || strings.Contains(raw, "//") {
+		return "", errors.New("repository branch is invalid")
+	}
+	buf := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); i++ {
+		idx := strings.IndexByte(gitBranchAlphabet, raw[i])
+		if idx < 0 {
+			return "", errors.New("repository branch is invalid")
+		}
+		buf = append(buf, gitBranchAlphabet[idx])
+	}
+	return string(buf), nil
 }
 
 func (c *Client) workspacePath(orgID, taskID string) (string, error) {

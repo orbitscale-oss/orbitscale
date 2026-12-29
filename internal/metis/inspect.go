@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1377,7 +1378,14 @@ func mapVal(value any) map[string]any {
 }
 
 func intVal(value any) int {
-	return int(int64Val(value))
+	n := int64Val(value)
+	if n > math.MaxInt {
+		return math.MaxInt
+	}
+	if n < math.MinInt {
+		return math.MinInt
+	}
+	return int(n)
 }
 
 func int64Val(value any) int64 {

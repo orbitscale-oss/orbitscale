@@ -84,7 +84,7 @@ func credentialSecrets(frameworkInput string) []string {
 		return nil
 	}
 	seen := map[string]struct{}{}
-	secrets := make([]string, 0, len(credentials)*2)
+	secrets := make([]string, 0, len(credentials))
 	var collect func(any, bool)
 	collect = func(value any, sensitive bool) {
 		switch typed := value.(type) {

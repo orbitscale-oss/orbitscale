@@ -20,6 +20,7 @@ from typing import Any
 
 
 CONTROL_SOCKET_ENV = "STRIX_ORBITSCALE_CONTROL_SOCKET"
+ARGS_FILE_ENV = "STRIX_ORBITSCALE_ARGS_FILE"
 APPROVAL_FILE = "approvals.json"
 APPROVAL_EVENTS = "action_approvals.jsonl"
 
@@ -228,7 +229,14 @@ def main() -> None:
     if not socket_raw:
         raise SystemExit(f"{CONTROL_SOCKET_ENV} is required")
 
-    sys.argv[0] = "strix"
+    args_file = os.environ.get(ARGS_FILE_ENV, "").strip()
+    if args_file:
+        loaded = json.loads(Path(args_file).read_text(encoding="utf-8"))
+        if not isinstance(loaded, list) or not all(isinstance(item, str) for item in loaded):
+            raise SystemExit(f"{ARGS_FILE_ENV} must contain a JSON array of strings")
+        sys.argv = ["strix", *loaded]
+    else:
+        sys.argv[0] = "strix"
     from strix.interface.cli_args import parse_arguments
     from strix.interface.main import _bootstrap_scan
 

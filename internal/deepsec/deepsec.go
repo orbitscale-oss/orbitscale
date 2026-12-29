@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -449,9 +450,9 @@ func (c *Client) AddRepository(ctx context.Context, orgID, rawURL, branch string
 	if err != nil {
 		return "", err
 	}
-	branch = strings.TrimSpace(branch)
-	if strings.ContainsAny(branch, "\x00\r\n") || len(branch) > 200 || strings.HasPrefix(branch, "-") {
-		return "", errors.New("repository branch is invalid")
+	branch, err = cleanGitBranch(branch)
+	if err != nil {
+		return "", err
 	}
 	orgRoot := filepath.Join(c.cfg.RepoRoot, namespace)
 	if err := os.MkdirAll(orgRoot, 0o750); err != nil {
@@ -464,7 +465,7 @@ func (c *Client) AddRepository(ctx context.Context, orgID, rawURL, branch string
 	tempPath := filepath.Join(orgRoot, ".clone-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	args := []string{"clone", "--depth", "1", "--single-branch"}
 	if branch != "" {
-		args = append(args, "--branch", branch)
+		args = append(args, "--branch="+branch)
 	}
 	args = append(args, "--", parsed.String(), tempPath)
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -593,7 +594,7 @@ func (c *Client) ensurePiAgentForModel(taskModel string) error {
 		entry["authHeader"] = api != "anthropic-messages"
 		entry["api"] = api
 		existing, _ := entry["models"].([]any)
-		updated := make([]any, 0, len(existing)+1)
+		updated := make([]any, 0, len(existing))
 		modelEntry := map[string]any{
 			"id": modelID, "name": modelID, "reasoning": false,
 			"input":         []string{"text"},
@@ -722,7 +723,7 @@ func (c *Client) setupErrorPhase(workspace, projectID string) string {
 }
 
 func (c *Client) initFailureMessage(workspace, logName string, runErr error) string {
-	raw, err := os.ReadFile(filepath.Join(workspace, logName))
+	raw, err := readWorkspaceLogFile(workspace, logName)
 	if err != nil {
 		return c.stageError(workspace, logName, runErr)
 	}
@@ -814,7 +815,7 @@ func (c *Client) CancelTask(taskID string) error {
 
 func (c *Client) stageError(workspace, logName string, err error) string {
 	tail := ""
-	if raw, readErr := os.ReadFile(filepath.Join(workspace, logName)); readErr == nil {
+	if raw, readErr := readWorkspaceLogFile(workspace, logName); readErr == nil {
 		tail = strings.TrimSpace(stripANSI(string(raw)))
 		if len(tail) > 1600 {
 			tail = tail[len(tail)-1600:]
@@ -824,6 +825,42 @@ func (c *Client) stageError(workspace, logName string, err error) string {
 		tail = err.Error()
 	}
 	return c.redact(tail)
+}
+
+func readWorkspaceLogFile(workspace, logName string) ([]byte, error) {
+	safeName, err := sanitizeLogFileName(logName)
+	if err != nil {
+		return nil, err
+	}
+	wsRoot, err := os.OpenRoot(workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer wsRoot.Close()
+	return wsRoot.ReadFile(safeName)
+}
+
+const gitBranchAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-"
+
+func cleanGitBranch(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if len(raw) > 200 || strings.HasPrefix(raw, "-") || strings.HasPrefix(raw, "/") ||
+		strings.HasSuffix(raw, "/") || strings.HasSuffix(raw, ".lock") ||
+		strings.Contains(raw, "..") || strings.Contains(raw, "//") {
+		return "", errors.New("repository branch is invalid")
+	}
+	buf := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); i++ {
+		idx := strings.IndexByte(gitBranchAlphabet, raw[i])
+		if idx < 0 {
+			return "", errors.New("repository branch is invalid")
+		}
+		buf = append(buf, gitBranchAlphabet[idx])
+	}
+	return string(buf), nil
 }
 
 func (c *Client) redact(value string) string {
@@ -1352,7 +1389,13 @@ func intSlice(value any) []int {
 	}
 	out := make([]int, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, int(int64Val(row)))
+		n := int64Val(row)
+		if n > math.MaxInt {
+			n = math.MaxInt
+		} else if n < math.MinInt {
+			n = math.MinInt
+		}
+		out = append(out, int(n))
 	}
 	return out
 }

@@ -34,7 +34,7 @@ func NormalizeCommand(command string) (string, error) {
 	}
 	for _, candidate := range metisCommands {
 		if value == candidate {
-			return value, nil
+			return candidate, nil
 		}
 	}
 	return "", errors.New("unsupported metis command " + value)
@@ -186,6 +186,7 @@ type ResolvedOptions struct {
 	Options     CommandOptions
 	Backend     string
 	ChromaDir   string
+	ChromaRel   string
 	Model       string
 	Embedding   string
 	Checkpoints bool
@@ -348,6 +349,7 @@ func ResolveOptions(cfg Config, req RunRequest, workspace, repoRoot string) (Res
 		if err != nil {
 			return res, errors.New("invalid chroma_dir: " + err.Error())
 		}
+		res.ChromaRel = rel
 		res.ChromaDir = filepath.Join(workspace, filepath.FromSlash(rel))
 	} else if strings.TrimSpace(cfg.ChromaDir) != "" {
 		res.ChromaDir = filepath.Join(cfg.ChromaDir, req.OrgID, req.TaskID)
@@ -473,10 +475,24 @@ func ResolveOptions(cfg Config, req RunRequest, workspace, repoRoot string) (Res
 		// (for example a diff or report under the repo), rewrite it to the
 		// workspace-relative repo/... path.
 		if target != "" && !filepath.IsAbs(target) {
-			wsTarget := filepath.Join(workspace, filepath.FromSlash(target))
-			if _, statErr := os.Stat(wsTarget); statErr != nil {
-				repoTarget := filepath.Join(repoRoot, filepath.FromSlash(target))
-				if _, repoErr := os.Stat(repoTarget); repoErr == nil {
+			relTarget := filepath.FromSlash(target)
+			wsExists := false
+			if wsRoot, err := os.OpenRoot(workspace); err == nil {
+				if _, statErr := wsRoot.Stat(relTarget); statErr == nil {
+					wsExists = true
+				}
+				_ = wsRoot.Close()
+			}
+			if !wsExists {
+				repoExists := false
+				if repoFS, err := os.OpenRoot(repoRoot); err == nil {
+					if _, repoErr := repoFS.Stat(relTarget); repoErr == nil {
+						repoExists = true
+					}
+					_ = repoFS.Close()
+				}
+				if repoExists {
+					repoTarget := filepath.Join(repoRoot, relTarget)
 					if rel, relErr := filepath.Rel(workspace, repoTarget); relErr == nil && isWithin(workspace, repoTarget) {
 						target = filepath.ToSlash(rel)
 					}
@@ -555,7 +571,14 @@ func ResolveOptions(cfg Config, req RunRequest, workspace, repoRoot string) (Res
 			res.TracePath = filepath.Join(workspace, filepath.FromSlash(trace))
 			// Metis refuses to append to an existing exact .ndjson path. Keep
 			// prior run traces and give retries a fresh file instead.
-			if _, statErr := os.Stat(res.TracePath); statErr == nil {
+			traceExists := false
+			if wsRoot, err := os.OpenRoot(workspace); err == nil {
+				if _, statErr := wsRoot.Stat(filepath.FromSlash(trace)); statErr == nil {
+					traceExists = true
+				}
+				_ = wsRoot.Close()
+			}
+			if traceExists {
 				base := strings.TrimSuffix(res.TracePath, filepath.Ext(res.TracePath))
 				res.TracePath = base + "-" + sanitizeFileName(traceBase) + ".ndjson"
 			}

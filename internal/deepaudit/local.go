@@ -107,14 +107,19 @@ func (c *Client) ResolveLocalRepositoryForOrg(orgID, name string) (string, error
 		if resolved, err := filepath.EvalSymlinks(base); err == nil {
 			base = resolved
 		}
-		target := filepath.Join(base, name)
-		info, err := os.Stat(target)
+		root, err := os.OpenRoot(base)
+		if err != nil {
+			return "", os.ErrNotExist
+		}
+		defer root.Close()
+		info, err := root.Stat(name)
 		if err != nil {
 			return "", os.ErrNotExist
 		}
 		if !info.IsDir() {
 			return "", errors.New("local repository is not a directory")
 		}
+		target := filepath.Join(base, name)
 		real, err := filepath.EvalSymlinks(target)
 		if err != nil {
 			return "", err

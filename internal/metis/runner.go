@@ -54,14 +54,17 @@ func writeWorkspaceFile(workspace, rel string, content []byte, mode os.FileMode)
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return errors.New("path escapes the task workspace")
 	}
-	target := filepath.Join(workspace, clean)
-	if !isWithin(workspace, target) {
-		return errors.New("path escapes the task workspace")
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+	wsRoot, err := os.OpenRoot(workspace)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(target, content, mode)
+	defer wsRoot.Close()
+	if dir := filepath.Dir(clean); dir != "." && dir != "" {
+		if err := wsRoot.MkdirAll(dir, 0o750); err != nil {
+			return err
+		}
+	}
+	return wsRoot.WriteFile(clean, content, mode)
 }
 
 func isMetisFailureLine(trimmed string) bool {
@@ -100,11 +103,14 @@ func detectFailure(output, command string, outputFiles []string, workspace strin
 	case "init", "review_code", "review_dir", "review_file", "review_patch", "triage", "ask":
 		if len(outputFiles) > 0 {
 			found := false
-			for _, rel := range outputFiles {
-				if info, err := os.Stat(filepath.Join(workspace, filepath.FromSlash(rel))); err == nil && !info.IsDir() && info.Size() > 0 {
-					found = true
-					break
+			if wsRoot, err := os.OpenRoot(workspace); err == nil {
+				for _, rel := range outputFiles {
+					if info, statErr := wsRoot.Stat(filepath.FromSlash(rel)); statErr == nil && !info.IsDir() && info.Size() > 0 {
+						found = true
+						break
+					}
 				}
+				_ = wsRoot.Close()
 			}
 			if !found {
 				return "metis command produced no output artifacts", true
@@ -205,8 +211,24 @@ func (c *Client) StartRun(req RunRequest, onUpdate func(RunUpdate)) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(resolved.ChromaDir, 0o750); err != nil {
-		return err
+	if resolved.ChromaRel != "" {
+		wsRoot, openErr := os.OpenRoot(workspace)
+		if openErr != nil {
+			return openErr
+		}
+		mkErr := wsRoot.MkdirAll(filepath.FromSlash(resolved.ChromaRel), 0o750)
+		_ = wsRoot.Close()
+		if mkErr != nil {
+			return mkErr
+		}
+	} else if strings.TrimSpace(c.cfg.ChromaDir) != "" {
+		if err := os.MkdirAll(filepath.Join(c.cfg.ChromaDir, req.OrgID, req.TaskID), 0o750); err != nil {
+			return err
+		}
+	} else {
+		if err := os.MkdirAll(filepath.Join(workspace, "chromadb"), 0o750); err != nil {
+			return err
+		}
 	}
 	includeIndex := command == "index" || command == "update" || command == "ask"
 	generated, err := RenderConfig(c.cfg, resolved.Options, includeIndex)

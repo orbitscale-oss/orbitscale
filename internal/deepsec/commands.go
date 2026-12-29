@@ -164,13 +164,18 @@ var deepsecCommands = []string{
 // Commands returns the supported DeepSec CLI command names.
 func Commands() []string { return append([]string(nil), deepsecCommands...) }
 
-func validCommand(command string) bool {
+func canonicalCommand(command string) (string, bool) {
 	for _, candidate := range deepsecCommands {
 		if command == candidate {
-			return true
+			return candidate, true
 		}
 	}
-	return false
+	return "", false
+}
+
+func validCommand(command string) bool {
+	_, ok := canonicalCommand(command)
+	return ok
 }
 
 // BuildArgs translates a RunRequest into the exact CLI argv (excluding binary).
@@ -498,10 +503,29 @@ func LoadMeta(workspace string) (*TaskMeta, error) {
 }
 
 func defaultLogName(command string) string {
-	if command == "" || command == "init" {
+	canon, ok := canonicalCommand(strings.ToLower(strings.TrimSpace(command)))
+	if !ok || canon == "init" {
 		return "init.log"
 	}
-	return command + ".log"
+	return canon + ".log"
+}
+
+const logFileAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+
+func sanitizeLogFileName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || name == "." || name == ".." || len(name) > 120 || strings.Contains(name, "..") {
+		return "", errors.New("invalid log filename")
+	}
+	buf := make([]byte, 0, len(name))
+	for i := 0; i < len(name); i++ {
+		idx := strings.IndexByte(logFileAlphabet, name[i])
+		if idx < 0 {
+			return "", errors.New("invalid log filename")
+		}
+		buf = append(buf, logFileAlphabet[idx])
+	}
+	return string(buf), nil
 }
 
 func commandPhase(command string) string {
@@ -628,8 +652,18 @@ func (c *Client) runRun(ctx context.Context, req RunRequest, onUpdate func(RunUp
 	if logName == "" {
 		logName = defaultLogName(command)
 	}
-	logPath := filepath.Join(req.Workspace, logName)
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logName, err = sanitizeLogFileName(logName)
+	if err != nil {
+		update("failed", phase, c.redact(err.Error()), map[string]any{"command": command})
+		return err
+	}
+	wsRoot, err := os.OpenRoot(req.Workspace)
+	if err != nil {
+		update("failed", phase, c.redact(err.Error()), map[string]any{"command": command})
+		return err
+	}
+	defer wsRoot.Close()
+	logFile, err := wsRoot.OpenFile(logName, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		update("failed", phase, c.redact(err.Error()), map[string]any{"command": command})
 		return err
@@ -672,9 +706,9 @@ func (c *Client) runRun(ctx context.Context, req RunRequest, onUpdate func(RunUp
 	for {
 		if transientRetries > 0 {
 			_ = logFile.Close()
-			_ = os.Rename(logPath, fmt.Sprintf("%s.attempt-%d", logPath, transientRetries))
+			_ = wsRoot.Rename(logName, fmt.Sprintf("%s.attempt-%d", logName, transientRetries))
 			var openErr error
-			logFile, openErr = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+			logFile, openErr = wsRoot.OpenFile(logName, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 			if openErr != nil {
 				close(stopWatch)
 				update("failed", phaseMu.get(), c.redact(openErr.Error()), map[string]any{"command": command})
@@ -947,18 +981,23 @@ func (c *Client) ReadArtifact(workspace, relPath string) ([]byte, string, error)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, "", errors.New("artifact escapes workspace")
 	}
-	info, err := os.Stat(realFull)
+	wsRoot, err := os.OpenRoot(realRoot)
+	if err != nil {
+		return nil, "", errors.New("workspace is unavailable")
+	}
+	defer wsRoot.Close()
+	info, err := wsRoot.Stat(rel)
 	if err != nil {
 		return nil, "", err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, "", errors.New("artifact is not a regular file")
 	}
-	raw, err := os.ReadFile(realFull)
+	raw, err := wsRoot.ReadFile(rel)
 	if err != nil {
 		return nil, "", err
 	}
-	return []byte(c.redact(string(raw))), artifactContentType(realFull), nil
+	return []byte(c.redact(string(raw))), artifactContentType(rel), nil
 }
 
 // isTransientDeepsecError identifies provider/network failures that DeepSec

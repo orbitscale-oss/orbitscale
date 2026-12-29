@@ -284,7 +284,7 @@ func (p Policy) validateEgress(raw string, spec RunSpec) error {
 // ScopeEgressAllowlist returns the target-derived allowlist handed to a
 // sandbox. It intentionally excludes the Orbitscale control plane.
 func ScopeEgressAllowlist(s Scope) []string {
-	out := make([]string, 0, len(s.EgressAllowlist)+len(s.Targets)+len(s.AllowedTargets))
+	var out []string
 	out = append(out, s.EgressAllowlist...)
 	for _, t := range s.Targets {
 		out = append(out, t.Value)

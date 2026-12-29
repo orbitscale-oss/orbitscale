@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -713,7 +714,7 @@ func extractMapRowsInfo(decoded any) ([]map[string]any, int) {
 	case []any:
 		return mapRows(value), len(value)
 	case map[string]any:
-		total := int(intFrom(value["total"]))
+		total := clampInt64ToInt(intFrom(value["total"]))
 		for _, key := range []string{
 			"termlogs", "agentlogs", "assistants", "assistantlogs", "msglogs", "searchlogs", "vecstorelogs",
 			"toolcalls", "containers", "files", "screenshots", "items", "data",
@@ -920,6 +921,16 @@ func decodeInto(raw []byte, out any) error {
 		}
 	}
 	return fmt.Errorf("unexpected pentagi response shape")
+}
+
+func clampInt64ToInt(n int64) int {
+	if n > math.MaxInt {
+		return math.MaxInt
+	}
+	if n < math.MinInt {
+		return math.MinInt
+	}
+	return int(n)
 }
 
 func intFrom(v any) int64 {

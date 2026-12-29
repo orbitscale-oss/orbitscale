@@ -626,7 +626,7 @@ func (v *ActiveValidator) validateHeaders(ctx context.Context, finding *store.Or
 		return activeSummary("inconclusive", "headers", "No concrete header condition could be extracted from the finding.", nil)
 	}
 	slices.Sort(activeClaims)
-	checks := make([]map[string]any, 0, len(hosts)*2)
+	checks := make([]map[string]any, 0, len(hosts))
 	type hostResult struct {
 		host string
 		rec  map[string]any
@@ -1257,7 +1257,7 @@ func (v *ActiveValidator) validateTakeover(ctx context.Context, finding *store.O
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	checks := make([]map[string]any, 0, len(pairs)*2)
+	checks := make([]map[string]any, 0, len(pairs))
 	confirmed := make([]string, 0, 2)
 	contradicted := make([]string, 0, 2)
 	seenPairs := map[string]bool{}

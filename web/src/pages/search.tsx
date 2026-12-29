@@ -90,7 +90,9 @@ export function SearchPage() {
   };
   const addFilter = (field: string, value: string | number) => {
     const raw = String(value);
-    const rendered = /[\s"]/.test(raw) ? `${field}:"${raw.replace(/"/g, '\\"')}"` : `${field}:${raw}`;
+    const rendered = /[\s"\\]/.test(raw)
+      ? `${field}:"${raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+      : `${field}:${raw}`;
     const nextQuery = qParam ? `${qParam} ${rendered}` : rendered;
     setFiltersOpen(false);
     setParams({ q: nextQuery });

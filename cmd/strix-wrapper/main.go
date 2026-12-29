@@ -1236,22 +1236,29 @@ func (m *manager) prepareTaskCommand(t *task, runName string, resume bool) ([]st
 func stageTaskInputs(t *task) (stagedTaskInputs, error) {
 	var staged stagedTaskInputs
 	stagedDir := filepath.Join(t.dir, "staged")
+	if err := os.MkdirAll(stagedDir, 0o700); err != nil {
+		return staged, err
+	}
+	stagedRoot, err := os.OpenRoot(stagedDir)
+	if err != nil {
+		return staged, err
+	}
+	defer stagedRoot.Close()
 	writeFile := func(rel, content string) (string, error) {
 		rel = filepath.ToSlash(strings.TrimSpace(rel))
 		if !validRelativePath(rel) {
 			return "", fmt.Errorf("staged input path %q is invalid", rel)
 		}
-		dst := filepath.Join(stagedDir, filepath.FromSlash(rel))
-		if !strings.HasPrefix(filepath.Clean(dst), filepath.Clean(stagedDir)+string(os.PathSeparator)) {
-			return "", fmt.Errorf("staged input escapes task directory")
+		cleanRel := filepath.Clean(filepath.FromSlash(rel))
+		if dir := filepath.Dir(cleanRel); dir != "." && dir != "" {
+			if err := stagedRoot.MkdirAll(dir, 0o700); err != nil {
+				return "", err
+			}
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		if err := stagedRoot.WriteFile(cleanRel, []byte(content), 0o600); err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(dst, []byte(content), 0o600); err != nil {
-			return "", err
-		}
-		return dst, nil
+		return filepath.Join(stagedDir, cleanRel), nil
 	}
 	if strings.TrimSpace(t.req.InstructionFile) != "" {
 		content := t.req.InstructionFile
@@ -1297,20 +1304,25 @@ func stageTaskInputs(t *task) (stagedTaskInputs, error) {
 		staged.mcpConfigFile = path
 	}
 	workspaceRoot := filepath.Join(t.dir, "workspace")
-	for _, raw := range strix.EffectiveSkillsDirs(t.req.SkillsDirs, t.req.SkillsDir) {
-		rel := filepath.ToSlash(strings.TrimSpace(raw))
-		if !validRelativePath(rel) {
-			return staged, fmt.Errorf("skills_dir %q must be a relative directory inside the task workspace", raw)
+	skillsDirs := strix.EffectiveSkillsDirs(t.req.SkillsDirs, t.req.SkillsDir)
+	if len(skillsDirs) > 0 {
+		wsRoot, openErr := os.OpenRoot(workspaceRoot)
+		if openErr != nil {
+			return staged, fmt.Errorf("skills_dir requires a task workspace: %w", openErr)
 		}
-		dst := filepath.Join(workspaceRoot, filepath.FromSlash(rel))
-		if !strings.HasPrefix(filepath.Clean(dst), filepath.Clean(workspaceRoot)+string(os.PathSeparator)) {
-			return staged, fmt.Errorf("skills_dir %q escapes the task workspace", raw)
+		defer wsRoot.Close()
+		for _, raw := range skillsDirs {
+			rel := filepath.ToSlash(strings.TrimSpace(raw))
+			if !validRelativePath(rel) {
+				return staged, fmt.Errorf("skills_dir %q must be a relative directory inside the task workspace", raw)
+			}
+			cleanRel := filepath.Clean(filepath.FromSlash(rel))
+			info, statErr := wsRoot.Stat(cleanRel)
+			if statErr != nil || !info.IsDir() {
+				return staged, fmt.Errorf("skills_dir %q is not a directory in the task workspace", raw)
+			}
+			staged.skillsDirs = append(staged.skillsDirs, filepath.Join(workspaceRoot, cleanRel))
 		}
-		info, err := os.Stat(dst)
-		if err != nil || !info.IsDir() {
-			return staged, fmt.Errorf("skills_dir %q is not a directory in the task workspace", raw)
-		}
-		staged.skillsDirs = append(staged.skillsDirs, dst)
 	}
 	return staged, nil
 }
@@ -1345,8 +1357,17 @@ func (m *manager) startLocked(t *task) error {
 	if err != nil {
 		return err
 	}
-	driverArgs := append([]string{driverPath}, args...)
-	cmd := exec.Command("python3", driverArgs...)
+	argsPath := filepath.Join(t.dir, "driver_args.json")
+	argsRaw, err := json.Marshal(args)
+	if err != nil {
+		_ = logFile.Close()
+		return err
+	}
+	if err := os.WriteFile(argsPath, argsRaw, 0o600); err != nil {
+		_ = logFile.Close()
+		return err
+	}
+	cmd := exec.Command("python3", driverPath)
 	cmd.Dir = t.dir
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -1368,6 +1389,7 @@ func (m *manager) startLocked(t *task) error {
 		"STRIX_LLM_CACHED_INPUT_COST_PER_MTOK="+strconv.FormatFloat(cachedRate, 'f', 6, 64),
 		"STRIX_ACTION_APPROVALS="+boolString(t.req.ActionApprovals),
 		"STRIX_ORBITSCALE_CONTROL_SOCKET="+t.controlPath,
+		"STRIX_ORBITSCALE_ARGS_FILE="+argsPath,
 	)
 	if t.req.ActionApprovalMode != "" {
 		cmd.Env = append(cmd.Env, "STRIX_ACTION_APPROVAL_MODE="+t.req.ActionApprovalMode)
@@ -2404,15 +2426,30 @@ func normalizeLLMExtraHeaders(value string) string {
 }
 
 func writeWorkspaceFiles(t *task) error {
+	if len(t.req.WorkspaceFiles) == 0 {
+		return nil
+	}
+	workspaceRoot := filepath.Join(t.dir, "workspace")
+	if err := os.MkdirAll(workspaceRoot, 0o700); err != nil {
+		return err
+	}
+	wsRoot, err := os.OpenRoot(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	defer wsRoot.Close()
 	for _, file := range t.req.WorkspaceFiles {
-		dst := filepath.Join(t.dir, "workspace", filepath.FromSlash(file.Path))
-		if !strings.HasPrefix(filepath.Clean(dst), filepath.Join(t.dir, "workspace")+string(os.PathSeparator)) {
+		rel := filepath.ToSlash(strings.TrimSpace(file.Path))
+		if !validRelativePath(rel) {
 			return fmt.Errorf("workspace file escapes task directory")
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return err
+		cleanRel := filepath.Clean(filepath.FromSlash(rel))
+		if dir := filepath.Dir(cleanRel); dir != "." && dir != "" {
+			if err := wsRoot.MkdirAll(dir, 0o700); err != nil {
+				return err
+			}
 		}
-		if err := os.WriteFile(dst, []byte(file.Content), 0o600); err != nil {
+		if err := wsRoot.WriteFile(cleanRel, []byte(file.Content), 0o600); err != nil {
 			return err
 		}
 	}
@@ -2519,7 +2556,7 @@ func readJSONLines(path string, maxItems int) ([]any, int) {
 	if maxItems <= 0 {
 		maxItems = maxEventTail
 	}
-	ring := make([]any, 0, min(maxItems, 256))
+	ring := make([]any, 0)
 	pos := 0
 	total := 0
 	dec := json.NewDecoder(file)

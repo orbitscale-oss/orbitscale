@@ -45,11 +45,12 @@ func (s *Server) optionalRequestOrg(w http.ResponseWriter, r *http.Request) (str
 		writeErr(w, r, http.StatusForbidden, "org_forbidden", "API key is not scoped to this workspace", "")
 		return "", false
 	}
-	if _, err := uuid.Parse(raw); err != nil {
+	parsed, err := uuid.Parse(raw)
+	if err != nil {
 		writeErr(w, r, http.StatusBadRequest, "invalid_org", "org_id must be a UUID", "")
 		return "", false
 	}
-	return raw, true
+	return parsed.String(), true
 }
 
 func (s *Server) resolveRequestOrg(r *http.Request, allowAll bool) (string, error) {
@@ -75,10 +76,11 @@ func (s *Server) resolveOrgRef(r *http.Request, ref string, allowAll bool) (stri
 		if !p.has(store.ScopeAdmin) {
 			return "", &authError{status: http.StatusForbidden, code: "org_forbidden", message: "API key is not scoped to this workspace"}
 		}
-		if _, err := uuid.Parse(raw); err != nil {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
 			return "", &authError{status: http.StatusBadRequest, code: "invalid_org", message: "org_id must be a UUID"}
 		}
-		return raw, nil
+		return parsed.String(), nil
 	}
 	if allowAll && p.has(store.ScopeAdmin) {
 		return "", nil

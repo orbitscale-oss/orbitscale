@@ -336,7 +336,7 @@ func modelAPIForProvider(provider, baseURL string) string {
 	return "openai-completions"
 }
 
-func (c *Client) writeModelsConfig(path string, extraModels ...string) error {
+func (c *Client) writeModelsConfigInRoot(root *os.Root, extraModels ...string) error {
 	providers := map[string]any{}
 	seenModels := map[string]bool{}
 	specs := append([]string{c.cfg.Model, c.cfg.FallbackModel}, extraModels...)
@@ -375,15 +375,15 @@ func (c *Client) writeModelsConfig(path string, extraModels ...string) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	tmp := path + ".tmp-" + randomHex(6)
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	tmp := "models.json.tmp-" + randomHex(6)
+	if err := root.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := root.Rename(tmp, "models.json"); err != nil {
+		_ = root.Remove(tmp)
 		return err
 	}
-	return makeWorkerReadable(path)
+	return makeWorkerReadableInRoot(root, "models.json")
 }
 
 // CreateTask validates inputs, writes a private config, and starts Shannon's
@@ -1115,31 +1115,35 @@ func (c *Client) writeConfigMap(task *Task, workspacePath string, config map[str
 	if err != nil {
 		return fmt.Errorf("encode Shannon config: %w", err)
 	}
-	path := c.configPath(*task)
-	tmp := path + ".tmp-" + randomHex(6)
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	wsRoot, err := os.OpenRoot(workspacePath)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	defer wsRoot.Close()
+	tmp := "config.yaml.tmp-" + randomHex(6)
+	if err := wsRoot.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := wsRoot.Rename(tmp, "config.yaml"); err != nil {
+		_ = wsRoot.Remove(tmp)
 		return err
 	}
 	// Shannon's official image runs as UID/GID 1001. The workspace stays
 	// server-side, but the config must be readable by that container user.
-	_ = makeWorkerReadable(path)
-	task.ConfigFile = path
+	_ = makeWorkerReadableInRoot(wsRoot, "config.yaml")
+	task.ConfigFile = filepath.Join(workspacePath, "config.yaml")
 	task.WorkspaceDir = workspacePath
 	return nil
 }
 
-func makeWorkerReadable(path string) error {
-	if err := os.Chown(path, 1001, 1001); err != nil {
+func makeWorkerReadableInRoot(root *os.Root, name string) error {
+	if err := root.Chown(name, 1001, 1001); err != nil {
 		// Non-root Orbitscale deployments may not be able to chown the host file. In
 		// that case the workspace directory remains private to the server and the
 		// mounted config is readable to the unprivileged worker only.
-		return os.Chmod(path, 0o644)
+		return root.Chmod(name, 0o644)
 	}
-	return os.Chmod(path, 0o600)
+	return root.Chmod(name, 0o600)
 }
 
 // SafeConfig returns the runtime config with every credential value redacted.
@@ -1225,11 +1229,23 @@ func (c *Client) startWorker(ctx context.Context, task *Task, repoPath, repoCont
 		task.WorkflowID = fmt.Sprintf("%s_shannon-%d", task.Workspace, now.UnixMilli())
 	}
 	containerName := "shannon-worker-" + suffix
-	workspaceRoot, _ := filepath.Abs(c.cfg.WorkspaceRoot)
-	workspacePath := filepath.Join(workspaceRoot, task.Workspace)
-	configPath := c.configPath(*task)
+	workspacePath, err := c.workspacePath(task.Workspace)
+	if err != nil {
+		return err
+	}
+	wsRoot, err := os.OpenRoot(workspacePath)
+	if err != nil {
+		return err
+	}
+	defer wsRoot.Close()
+	shannonRoot, err := wsRoot.OpenRoot(".shannon")
+	if err != nil {
+		return err
+	}
+	defer shannonRoot.Close()
+	configPath := filepath.Join(workspacePath, "config.yaml")
 	modelsPath := filepath.Join(workspacePath, ".shannon", "models.json")
-	if err := c.writeModelsConfig(modelsPath, task.Model); err != nil {
+	if err := c.writeModelsConfigInRoot(shannonRoot, task.Model); err != nil {
 		return err
 	}
 	args := []string{
@@ -1251,7 +1267,7 @@ func (c *Client) startWorker(ctx context.Context, task *Task, repoPath, repoCont
 	}
 	if strings.TrimSpace(c.cfg.APIKey) != "" {
 		envPath := filepath.Join(workspacePath, ".shannon", "runtime.env")
-		if err := os.WriteFile(envPath, []byte("SHANNON_AI_API_KEY="+c.cfg.APIKey+"\n"), 0o600); err != nil {
+		if err := shannonRoot.WriteFile("runtime.env", []byte("SHANNON_AI_API_KEY="+c.cfg.APIKey+"\n"), 0o600); err != nil {
 			return err
 		}
 		args = append(args, "--env-file", envPath)
