@@ -7,6 +7,8 @@ tasks, collect findings, alerts, and intelligence in one feed, and verify each f
 against evidence before acting on it. It also gives you the underlying recon and
 inventory search to see what those agents can reach.
 
+**Documentation:** [docs.orbitscale.net](https://docs.orbitscale.net)
+
 ## Frameworks
 
 External tools stay separate; Orbitscale connects to them.
@@ -49,7 +51,7 @@ Requirements: Docker Engine with Compose v2 (2.24+).
 
 The script creates `.env` with random secrets, prints the API key, pulls the prebuilt GHCR image (`ghcr.io/orbitscale-oss/orbitscale:latest`), and starts Orbitscale. Pass `--build` to build locally from source.
 Open `http://127.0.0.1:8080/ui/login` and paste the key. For local source builds, TLS, backups,
-hardening, and optional integrations see [docs/self-hosting.md](docs/self-hosting.md).
+hardening, and optional integrations see the [self-hosting guide](https://docs.orbitscale.net/self-hosting/docker-compose/) or [docs/self-hosting.md](docs/self-hosting.md).
 
 LLM provider settings live in `.env`; any OpenAI-compatible or Anthropic-compatible endpoint works.
 See [.env.example](.env.example) and each framework doc.
@@ -70,7 +72,7 @@ make test-integration   # requires scratch Postgres, truncates it
 cd web && npm ci && npm test && npm run build
 ```
 
-API routes: [docs/api.md](docs/api.md); schema: `GET /v1/schema`; MCP: `/mcp`.
+API routes: [HTTP API docs](https://docs.orbitscale.net/reference/api/) ([docs/api.md](docs/api.md)); schema: `GET /v1/schema`; MCP: [MCP server docs](https://docs.orbitscale.net/reference/mcp/) (`/mcp`).
 
 ## Disclaimer
 
