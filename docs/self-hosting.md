@@ -17,7 +17,8 @@ Core deployment: Postgres + Orbitscale server/UI from the repo root.
 
 The script copies `.env.example` to `.env` if needed, generates `POSTGRES_PASSWORD` and
 `ORBITSCALE_BOOTSTRAP_KEY`, chmods `.env` to `600`, prints the API key, and runs
-`docker compose up -d --build`. Without `--up`, run `docker compose up -d --build` yourself.
+`docker compose up -d` (pulling prebuilt GHCR images; pass `--build` to build locally from source).
+Without `--up`, run `docker compose up -d` yourself.
 
 ```bash
 curl -fsS http://127.0.0.1:8080/readyz
@@ -30,6 +31,10 @@ exist. If no key was configured, the server generates one and prints it once in
 `docker compose logs orbitscale`; a key from `.env` is not written to logs.
 
 Data persists in the `orbitscale_orbitscale-pgdata` and `orbitscale_orbitscale-data` volumes.
+
+## Kubernetes
+
+Kubernetes deployment (Helm chart and manifests) is coming soon.
 
 ## Local build
 

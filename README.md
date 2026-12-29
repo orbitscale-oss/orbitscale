@@ -54,6 +54,8 @@ hardening, and optional integrations see [docs/self-hosting.md](docs/self-hostin
 LLM provider settings live in `.env`; any OpenAI-compatible or Anthropic-compatible endpoint works.
 See [.env.example](.env.example) and each framework doc.
 
+**Kubernetes:** Helm chart and Kubernetes manifests are coming soon.
+
 ## Cloud
 
 A managed cloud option is coming soon. Join the wait list on [orbitscale.net](https://orbitscale.net).
