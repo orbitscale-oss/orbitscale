@@ -1,0 +1,33 @@
+{
+  "api_version": "31337.20240702",
+  "page": 1,
+  "total_pages": 2,
+  "section": "main",
+  "total_findings": 2,
+  "files": {
+    "file1": {
+      "id": 200001,
+      "meta": {
+        "posted": "2026-11-24",
+        "title": "Example Appliance Remote Code Execution Exploit",
+        "detail": "Public exploit for CVE-2026-76543 in Example Appliance 4.2.",
+        "file_name": "example-appliance-rce.txt",
+        "file_download_link": "https://dl.packetstormsecurity.net/2611-exploits/example-appliance-rce.txt",
+        "credits": {"credit1": {"name": "researcher", "url": "https://packetstorm.news/files/author/1"}},
+        "tags": {"tag1": {"name": "Exploit"}, "tag2": {"name": "Remote"}},
+        "cves": {"cve1": {"id": "CVE-2026-76543", "url": "https://packetstorm.news/files/cve/CVE-2026-76543"}}
+      }
+    },
+    "file2": {
+      "id": 200002,
+      "meta": {
+        "posted": "2026-11-23",
+        "title": "Vendor Security Advisory for Example DB",
+        "detail": "Advisory describing an authenticated denial of service.",
+        "credits": {"credit1": {"name": "Vendor"}},
+        "tags": {"tag1": {"name": "Advisory"}, "tag2": {"name": "DoS"}},
+        "cves": {}
+      }
+    }
+  }
+}

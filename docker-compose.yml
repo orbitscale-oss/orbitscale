@@ -1,0 +1,214 @@
+name: orbitscale
+
+# Core self-hosting is Postgres + Orbitscale. Run scripts/selfhost.sh (or
+# `make selfhost`) first to create .env with a strong POSTGRES_PASSWORD and
+# ORBITSCALE_BOOTSTRAP_KEY, then `docker compose up -d` to pull prebuilt GHCR
+# images (or `docker compose up -d --build` to build locally from source).
+#
+# Optional profiles:
+#   docker compose --profile agent up -d agent
+#   docker compose --profile strix up -d strix
+#   docker compose --profile framework-proxy up -d framework-proxy
+#
+# See docs/self-hosting.md and deploy/README.md. Optional framework stacks are
+# BYO/external; they are not enabled in the core stack.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orbitscale}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or run scripts/selfhost.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-orbitscale}
+    volumes:
+      - orbitscale-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orbitscale} -d ${POSTGRES_DB:-orbitscale}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    # Keep the database private to the compose network.
+    expose:
+      - "5432"
+
+  orbitscale:
+    build:
+      context: .
+      args:
+        VERSION: ${ORBITSCALE_VERSION:-0.1.0}
+        COMMIT: ${ORBITSCALE_COMMIT:-dev}
+        DATE: ${ORBITSCALE_BUILD_DATE:-unknown}
+    image: ${ORBITSCALE_IMAGE:-ghcr.io/orbitscale-oss/orbitscale:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Pass optional integration/framework settings from .env through to the
+    # server. Core connection settings are overridden below.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ORBITSCALE_ADDR: ":8080"
+      ORBITSCALE_DATABASE_URL: postgres://${POSTGRES_USER:-orbitscale}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or run scripts/selfhost.sh}@postgres:5432/${POSTGRES_DB:-orbitscale}?sslmode=disable
+      ORBITSCALE_ALLOW_PUBLIC_SCANNING: ${ORBITSCALE_ALLOW_PUBLIC_SCANNING:-false}
+      ORBITSCALE_MAX_SCAN_HOSTS: ${ORBITSCALE_MAX_SCAN_HOSTS:-65536}
+      ORBITSCALE_BOOTSTRAP_KEY: ${ORBITSCALE_BOOTSTRAP_KEY:-}
+      ORBITSCALE_LOG_LEVEL: ${ORBITSCALE_LOG_LEVEL:-info}
+      ORBITSCALE_CVE_SYNC: ${ORBITSCALE_CVE_SYNC:-false}
+      ORBITSCALE_CVE_SYNC_DAYS: ${ORBITSCALE_CVE_SYNC_DAYS:-3}
+      ORBITSCALE_CVE_SYNC_BACKOFF: ${ORBITSCALE_CVE_SYNC_BACKOFF:-1m}
+      ORBITSCALE_CVE_SYNC_MAX_BACKOFF: ${ORBITSCALE_CVE_SYNC_MAX_BACKOFF:-6h}
+      ORBITSCALE_CVE_SYNC_REMATCH_LIMIT: ${ORBITSCALE_CVE_SYNC_REMATCH_LIMIT:-5000}
+      ORBITSCALE_CVE_BACKFILL_CHUNK_DAYS: ${ORBITSCALE_CVE_BACKFILL_CHUNK_DAYS:-120}
+      NVD_API_KEY: ${NVD_API_KEY:-}
+      ORBITSCALE_ENV: ${ORBITSCALE_ENV:-production}
+      ORBITSCALE_PUBLIC_URL: ${ORBITSCALE_PUBLIC_URL:-http://127.0.0.1:8080}
+      ORBITSCALE_TRUST_PROXY: ${ORBITSCALE_TRUST_PROXY:-false}
+      ORBITSCALE_TRUSTED_PROXIES: ${ORBITSCALE_TRUSTED_PROXIES:-}
+      ORBITSCALE_CORS_ALLOWED_ORIGINS: ${ORBITSCALE_CORS_ALLOWED_ORIGINS:-}
+      ORBITSCALE_HSTS: ${ORBITSCALE_HSTS:-false}
+      ORBITSCALE_STRIX_URL: ${ORBITSCALE_STRIX_URL:-}
+      ORBITSCALE_STRIX_USERNAME: ${ORBITSCALE_STRIX_USERNAME:-strix}
+      ORBITSCALE_STRIX_PASSWORD: ${ORBITSCALE_STRIX_PASSWORD:-}
+      ORBITSCALE_STRIX_TOKEN: ${ORBITSCALE_STRIX_TOKEN:-}
+      ORBITSCALE_STRIX_SYNC_INTERVAL: ${ORBITSCALE_STRIX_SYNC_INTERVAL:-30s}
+      ORBITSCALE_FRAMEWORK_TRAFFIC_DIR: /var/lib/orbitscale/framework-traffic
+      ORBITSCALE_FRAMEWORK_PROXY_URL: ${ORBITSCALE_FRAMEWORK_PROXY_URL:-}
+      ORBITSCALE_FRAMEWORK_PROXY_CA: ${ORBITSCALE_FRAMEWORK_PROXY_CA:-}
+    ports:
+      - "127.0.0.1:${ORBITSCALE_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    volumes:
+      - orbitscale-data:/var/lib/orbitscale
+      - framework-traffic-data:/var/lib/orbitscale/framework-traffic:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional offensive-framework bridge. Not part of the core self-host stack.
+  # It mounts the Docker socket so Strix can launch its sandbox container;
+  # socket access is root-equivalent on the host. See deploy/README.md.
+  strix:
+    profiles: ["strix"]
+    build:
+      context: .
+      dockerfile: deploy/strix/Dockerfile
+    image: ${ORBITSCALE_STRIX_BRIDGE_IMAGE:-ghcr.io/orbitscale-oss/orbitscale-strix-bridge:latest}
+    # Access to docker.sock is root-equivalent; keep the override explicit.
+    user: "0:0"
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      STRIX_LISTEN: ":8790"
+      STRIX_DATA_DIR: /data
+      STRIX_REPO_ROOT: /data/repos
+      STRIX_IMAGE: ${STRIX_IMAGE:-ghcr.io/usestrix/strix-sandbox@sha256:3f1bf575830745935d8102aadcf70de66e4c3df174ecc375c715c51bf81ca719}
+      STRIX_LLM: ${STRIX_LLM:-openai/gpt-4o-mini}
+      STRIX_FALLBACK_LLM: ${STRIX_FALLBACK_LLM:-openai/gpt-4o-mini}
+      LLM_API_BASE: ${LLM_API_BASE:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      # Empty is normalized to {} by the bridge before Strix starts.
+      LLM_EXTRA_HEADERS: ${LLM_EXTRA_HEADERS:-}
+      STRIX_API_TYPE: ${STRIX_API_TYPE:-chat_completions}
+      STRIX_WRAPPER_USERNAME: ${ORBITSCALE_STRIX_USERNAME:-strix}
+      STRIX_WRAPPER_PASSWORD: ${ORBITSCALE_STRIX_PASSWORD:-}
+      STRIX_WRAPPER_TOKEN: ${ORBITSCALE_STRIX_TOKEN:-}
+      STRIX_MAX_CONCURRENT: ${STRIX_MAX_CONCURRENT:-0}
+      ORBITSCALE_FRAMEWORK_PROXY_URL: ${ORBITSCALE_FRAMEWORK_PROXY_URL:-}
+      ORBITSCALE_FRAMEWORK_PROXY_CA: ${ORBITSCALE_FRAMEWORK_PROXY_CA:-}
+    ports:
+      - "127.0.0.1:${STRIX_PORT:-8790}:8790"
+    volumes:
+      - strix-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - framework-proxy-data:/var/lib/orbitscale/framework-proxy:ro
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional framework egress sanitizer and PCAP recorder. Route framework
+  # target traffic through 127.0.0.1:8890 and trust the generated CA.
+  framework-proxy:
+    profiles: ["framework-proxy"]
+    build:
+      context: .
+      args:
+        VERSION: ${ORBITSCALE_VERSION:-0.1.0}
+        COMMIT: ${ORBITSCALE_COMMIT:-dev}
+        DATE: ${ORBITSCALE_BUILD_DATE:-unknown}
+    image: ${ORBITSCALE_IMAGE:-ghcr.io/orbitscale-oss/orbitscale:latest}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ORBITSCALE_FRAMEWORK_PROXY_LISTEN: "0.0.0.0:8890"
+      ORBITSCALE_FRAMEWORK_PROXY_CA_DIR: /var/lib/orbitscale/framework-proxy
+      ORBITSCALE_FRAMEWORK_TRAFFIC_DIR: /var/lib/orbitscale/framework-traffic
+      ORBITSCALE_FRAMEWORK_PROXY_USER_AGENT: ${ORBITSCALE_FRAMEWORK_PROXY_USER_AGENT:-}
+      ORBITSCALE_FRAMEWORK_PROXY_INSECURE_UPSTREAM: ${ORBITSCALE_FRAMEWORK_PROXY_INSECURE_UPSTREAM:-false}
+      ORBITSCALE_FRAMEWORK_PROXY_RECORD: ${ORBITSCALE_FRAMEWORK_PROXY_RECORD:-true}
+      ORBITSCALE_FRAMEWORK_PROXY_MAX_BODY_BYTES: ${ORBITSCALE_FRAMEWORK_PROXY_MAX_BODY_BYTES:-4194304}
+      ORBITSCALE_FRAMEWORK_PROXY_TAG: ${ORBITSCALE_FRAMEWORK_PROXY_TAG:-}
+    command: ["framework-proxy"]
+    ports:
+      - "127.0.0.1:${ORBITSCALE_FRAMEWORK_PROXY_PORT:-8890}:8890"
+    volumes:
+      - framework-proxy-data:/var/lib/orbitscale/framework-proxy
+      - framework-traffic-data:/var/lib/orbitscale/framework-traffic
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional scanning agent. Authenticate with its own agent-scoped key (create
+  # one with `docker compose exec orbitscale orbitscale keys create ...`).
+  agent:
+    image: ${ORBITSCALE_IMAGE:-ghcr.io/orbitscale-oss/orbitscale:latest}
+    profiles: ["agent"]
+    restart: unless-stopped
+    depends_on:
+      orbitscale:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ORBITSCALE_AGENT_SERVER: http://orbitscale:8080
+      ORBITSCALE_AGENT_KEY: ${ORBITSCALE_AGENT_KEY:-}
+      ORBITSCALE_AGENT_ID: ${ORBITSCALE_AGENT_ID:-agent-1}
+      ORBITSCALE_AGENT_CONCURRENCY: ${ORBITSCALE_AGENT_CONCURRENCY:-2}
+      ORBITSCALE_AGENT_RATE: ${ORBITSCALE_AGENT_RATE:-200}
+      ORBITSCALE_AGENT_ALLOW_PUBLIC: ${ORBITSCALE_AGENT_ALLOW_PUBLIC:-false}
+      ORBITSCALE_AGENT_EGRESS: ${ORBITSCALE_AGENT_EGRESS:-direct}
+      ORBITSCALE_AGENT_EGRESS_ID: ${ORBITSCALE_AGENT_EGRESS_ID:-}
+      ORBITSCALE_MASSCAN_BIN: ${ORBITSCALE_MASSCAN_BIN:-masscan}
+      ORBITSCALE_MASSCAN_RATE: ${ORBITSCALE_MASSCAN_RATE:-1000}
+      ORBITSCALE_DISCOVERY_FALLBACK: ${ORBITSCALE_DISCOVERY_FALLBACK:-false}
+      ORBITSCALE_LOG_LEVEL: ${ORBITSCALE_LOG_LEVEL:-info}
+    command: ["agent"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  orbitscale-pgdata:
+  orbitscale-data:
+  strix-data:
+  framework-proxy-data:
+  framework-traffic-data:

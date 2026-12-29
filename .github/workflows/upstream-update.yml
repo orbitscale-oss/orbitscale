@@ -1,0 +1,222 @@
+name: Upstream Update Check
+
+# Compares this repository with a configured upstream repository and keeps one
+# issue open while upstream has commits this branch does not. Set the repository
+# variables ORBITSCALE_UPSTREAM_REPOSITORY and ORBITSCALE_UPSTREAM_BRANCH when
+# running in a fork or deployment repository. When both repos are identical,
+# the scheduled run is a no-op.
+
+on:
+  schedule:
+    # Weekly, Monday at 06:17 UTC.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      upstream_repository:
+        description: Upstream owner/repo (optional override)
+        required: false
+        type: string
+      upstream_branch:
+        description: Upstream branch (optional override)
+        required: false
+        type: string
+  repository_dispatch:
+    types:
+      - upstream-update-check
+
+permissions: {}
+
+concurrency:
+  group: upstream-update
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    name: Check upstream and manage update issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ORBITSCALE_UPSTREAM_REPOSITORY: ${{ inputs.upstream_repository || vars.ORBITSCALE_UPSTREAM_REPOSITORY || 'orbitscale-oss/orbitscale' }}
+      ORBITSCALE_UPSTREAM_BRANCH: ${{ inputs.upstream_branch || vars.ORBITSCALE_UPSTREAM_BRANCH || 'main' }}
+      ISSUE_TITLE: Update Orbitscale to latest upstream
+    steps:
+      - name: Compare upstream and sync update issue
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          api="https://api.github.com"
+          repo="${GITHUB_REPOSITORY}"
+          upstream_repo="${ORBITSCALE_UPSTREAM_REPOSITORY:-orbitscale-oss/orbitscale}"
+          upstream_branch="${ORBITSCALE_UPSTREAM_BRANCH:-main}"
+          title="${ISSUE_TITLE}"
+          marker="<!-- orbitscale-upstream-update -->"
+          label="upstream-update"
+
+          if [[ ! "$upstream_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "Invalid ORBITSCALE_UPSTREAM_REPOSITORY: expected owner/repo" >&2
+            exit 1
+          fi
+          if [[ ! "$upstream_branch" =~ ^[A-Za-z0-9_./-]+$ ]] || [[ "$upstream_branch" == *".."* ]]; then
+            echo "Invalid ORBITSCALE_UPSTREAM_BRANCH" >&2
+            exit 1
+          fi
+
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
+          # All API calls use the workflow token and never print it.
+          gh_api() {
+            curl -fsS \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              "$@"
+          }
+
+          gh_api "${api}/repos/${repo}" -o "${tmp}/repo.json"
+          local_branch="$(jq -r --arg fallback "main" '.default_branch // $fallback' "${tmp}/repo.json")"
+
+          local_enc="$(jq -rn --arg v "$local_branch" '$v | @uri')"
+          upstream_branch_enc="$(jq -rn --arg v "$upstream_branch" '$v | @uri')"
+          upstream_owner="${upstream_repo%%/*}"
+          head_ref="${upstream_owner}:${upstream_branch_enc}"
+
+          compare_file="${tmp}/compare.json"
+          gh_api "${api}/repos/${repo}/compare/${local_enc}...${head_ref}" -o "$compare_file"
+
+          ahead_by="$(jq -r '.ahead_by // 0' "$compare_file")"
+          behind_by="$(jq -r '.behind_by // 0' "$compare_file")"
+          if [[ ! "$ahead_by" =~ ^[0-9]+$ ]]; then
+            echo "Unexpected ahead_by value from compare API" >&2
+            exit 1
+          fi
+          if [[ ! "$behind_by" =~ ^[0-9]+$ ]]; then
+            behind_by=0
+          fi
+
+          # Locate an existing open issue carrying the hidden marker.
+          existing_number=""
+          page=1
+          while [ "$page" -le 10 ]; do
+            issues_file="${tmp}/issues-${page}.json"
+            gh_api "${api}/repos/${repo}/issues?state=open&per_page=100&page=${page}" -o "$issues_file"
+            existing_number="$(jq -r --arg title "$title" --arg marker "$marker" '
+              [.[]
+                | select((.pull_request // null) == null)
+                | select(.title == $title)
+                | select(((.body // "") | contains($marker)))
+              ][0].number // empty
+            ' "$issues_file")"
+            if [ -n "$existing_number" ]; then
+              break
+            fi
+            count="$(jq 'length' "$issues_file")"
+            if [ "$count" -lt 100 ]; then
+              break
+            fi
+            page=$((page + 1))
+          done
+
+          if [ "$ahead_by" -eq 0 ]; then
+            if [ -n "$existing_number" ]; then
+              jq -n '{state: "closed"}' > "${tmp}/close.json"
+              gh_api -X PATCH \
+                "${api}/repos/${repo}/issues/${existing_number}" \
+                -d @"${tmp}/close.json" \
+                -o "${tmp}/result.json"
+              echo "Upstream is not ahead; closed issue #${existing_number}"
+            else
+              echo "Upstream is not ahead; no open update issue to close"
+            fi
+            exit 0
+          fi
+
+          compare_url="$(jq -r '.html_url // empty' "$compare_file")"
+          base_sha="$(jq -r '.base_commit.sha // .merge_base_commit.sha // empty' "$compare_file")"
+          head_sha="$(jq -r '.commits[-1].sha // empty' "$compare_file")"
+          commits_text="$(jq -r '
+            .commits[:15][]
+            | "- `" + (.sha[0:7]) + "` " + (.commit.message | split("\n")[0] | gsub("[`<>]"; ""))
+          ' "$compare_file")"
+
+          body="$(jq -rn \
+            --arg marker "$marker" \
+            --arg upstream "$upstream_repo" \
+            --arg upstream_branch "$upstream_branch" \
+            --arg local_branch "$local_branch" \
+            --arg ahead "$ahead_by" \
+            --arg behind "$behind_by" \
+            --arg base_sha "$base_sha" \
+            --arg head_sha "$head_sha" \
+            --arg compare_url "$compare_url" \
+            --arg commits "$commits_text" \
+            '
+              "\($marker)\n\n"
+              + "Upstream **\($upstream)** branch `\($upstream_branch)` is ahead of this repository branch `\($local_branch)` by **\($ahead)** commit(s).\n\n"
+              + (if ($behind | tonumber) > 0 then "This branch also has \($behind) commit(s) not in upstream; expect divergence.\n\n" else "" end)
+              + "- Upstream head: `\($head_sha)`\n"
+              + "- Local base: `\($base_sha)`\n"
+              + "- Compare URL: \($compare_url)\n\n"
+              + "### Upstream commits\n\n"
+              + (if ($commits | length) > 0 then $commits else "_No commit details returned._" end)
+              + "\n\n### Update instructions\n\n"
+              + "1. Add the upstream remote: `git remote add upstream https://github.com/\($upstream).git`\n"
+              + "2. Fetch it: `git fetch upstream`\n"
+              + "3. Merge or rebase: `git merge upstream/\($upstream_branch)` or `git rebase upstream/\($upstream_branch)`\n"
+              + "4. Resolve conflicts, run tests (`go test ./...` and `cd web && npm test`), then push to `\($local_branch)`.\n"
+            ')"
+          if [ -z "$body" ]; then
+            echo "Failed to build issue body" >&2
+            exit 1
+          fi
+
+          # Create the label if missing; tolerate failures.
+          label_ok=0
+          if gh_api -o /dev/null "${api}/repos/${repo}/labels/${label}"; then
+            label_ok=1
+          else
+            jq -n --arg name "$label" \
+              '{name: $name, color: "0e8a16", description: "Tracks upstream updates"}' \
+              > "${tmp}/label.json"
+            if gh_api -X POST \
+              "${api}/repos/${repo}/labels" \
+              -d @"${tmp}/label.json" \
+              -o /dev/null; then
+              label_ok=1
+            fi
+          fi
+
+          if [ -n "$existing_number" ]; then
+            jq -n --arg body "$body" '{body: $body}' > "${tmp}/issue.json"
+            gh_api -X PATCH \
+              "${api}/repos/${repo}/issues/${existing_number}" \
+              -d @"${tmp}/issue.json" \
+              -o "${tmp}/result.json"
+            if [ "$label_ok" -eq 1 ]; then
+              jq -n --arg name "$label" '{labels: [$name]}' > "${tmp}/labels.json"
+              gh_api -X POST \
+                "${api}/repos/${repo}/issues/${existing_number}/labels" \
+                -d @"${tmp}/labels.json" \
+                -o /dev/null || true
+            fi
+            echo "Updated issue #${existing_number} (${ahead_by} upstream commit(s))"
+          else
+            if [ "$label_ok" -eq 1 ]; then
+              jq -n --arg title "$title" --arg body "$body" --arg name "$label" \
+                '{title: $title, body: $body, labels: [$name]}' > "${tmp}/issue.json"
+            else
+              jq -n --arg title "$title" --arg body "$body" \
+                '{title: $title, body: $body}' > "${tmp}/issue.json"
+            fi
+            gh_api -X POST \
+              "${api}/repos/${repo}/issues" \
+              -d @"${tmp}/issue.json" \
+              -o "${tmp}/result.json"
+            echo "Created update issue (${ahead_by} upstream commit(s))"
+          fi

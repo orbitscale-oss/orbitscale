@@ -1,0 +1,33 @@
+networks:
+  default:
+    name: shannon-net
+
+# Temporal sidecar for Shannon. Orbitscale launches the Shannon worker image
+# separately inside ORBITSCALE_SHANNON_IMAGE on this network.
+# Temporal image is pinned by digest; override via
+# ORBITSCALE_SHANNON_TEMPORAL_IMAGE with another reviewed tag/digest.
+services:
+  temporal:
+    image: ${ORBITSCALE_SHANNON_TEMPORAL_IMAGE:-temporalio/temporal@sha256:6a61f3ebaed5f315cec908d140fc2837d2f81ff8bacd006cbbcb9ad7285ed1fa}
+    container_name: shannon-temporal
+    command:
+      - server
+      - start-dev
+      - --db-filename
+      - /home/temporal/temporal.db
+      - --ip
+      - 0.0.0.0
+    ports:
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"
+    volumes:
+      - shannon-temporal-data:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "localhost:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  shannon-temporal-data:
