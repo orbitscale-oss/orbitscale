@@ -1,8 +1,9 @@
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 ARG METIS_GIT_URL=https://github.com/arm/metis.git
-# Pinned upstream release tag; override with METIS_REF for another reviewed tag/commit.
+# Pinned upstream release tag and commit; override together for another reviewed release.
 ARG METIS_REF=metis-v2.2.0
+ARG METIS_COMMIT=a3e3f97d9cf89e4f7bc917ab9bfa0b303ddfa1d2
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -19,10 +20,14 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git build-essential \
  && rm -rf /var/lib/apt/lists/*
 
+COPY requirements.txt /tmp/requirements.txt
 RUN git clone --depth 1 --branch "${METIS_REF}" "${METIS_GIT_URL}" /opt/metis-src \
+ && test "$(git -C /opt/metis-src rev-parse HEAD)" = "${METIS_COMMIT}" \
  && python -m venv /opt/metis/venv \
- && /opt/metis/venv/bin/pip install --upgrade pip setuptools wheel \
- && /opt/metis/venv/bin/pip install '/opt/metis-src[postgres,qdrant]' \
+ && /opt/metis/venv/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+ && /opt/metis/venv/bin/pip wheel --no-deps --no-build-isolation --wheel-dir /tmp/metis-wheels /opt/metis-src \
+ && /opt/metis/venv/bin/pip install --no-cache-dir --no-deps /tmp/metis-wheels/*.whl \
+ && rm -rf /tmp/requirements.txt /tmp/metis-wheels /opt/metis-src \
  && ln -s /opt/metis/venv/bin/metis /usr/local/bin/metis \
  && metis --version
 

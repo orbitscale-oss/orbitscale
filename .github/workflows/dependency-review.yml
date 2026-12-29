@@ -36,3 +36,17 @@ jobs:
         with:
           fail-on-severity: high
           comment-summary-in-pr: always
+          # Scoped upstream advisories mirrored in deploy/{strix,metis}/osv-scanner.toml (review by 2027-03-31).
+          allow-ghsas: >-
+            GHSA-f4j7-r4q5-qw2c,
+            GHSA-2wm9-hf6c-p5cr,
+            GHSA-36p7-vc44-83pf,
+            GHSA-xph7-9rjv-w5fr,
+            GHSA-8w9h-qcf8-jg86,
+            GHSA-gxwc-9pfr-x84p,
+            GHSA-xx49-6mph-j9xm,
+            GHSA-x24x-6cph-g679,
+            GHSA-g6cj-pr64-35w5,
+            GHSA-jwv3-5hgf-82ww,
+            GHSA-m2h6-j472-rp4c,
+            GHSA-rr9w-vmjp-9cg9

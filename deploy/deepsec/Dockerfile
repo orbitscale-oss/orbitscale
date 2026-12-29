@@ -16,9 +16,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /opt/orbitscale/deepsec \
-    && npm install --prefix /opt/orbitscale/deepsec "deepsec@${DEEPSEC_VERSION}" \
-    && test -x /opt/orbitscale/deepsec/node_modules/.bin/deepsec
+COPY package.json package-lock.json /opt/orbitscale/deepsec/
+RUN npm ci --prefix /opt/orbitscale/deepsec --ignore-scripts --no-audit --no-fund \
+    && rm -rf /root/.npm \
+    && test -x /opt/orbitscale/deepsec/node_modules/.bin/deepsec \
+    && test "$(node -p "require('/opt/orbitscale/deepsec/node_modules/deepsec/package.json').version")" = "${DEEPSEC_VERSION}"
 
 COPY patch-cli.py /opt/orbitscale/deepsec/patch-cli.py
 RUN python3 /opt/orbitscale/deepsec/patch-cli.py /opt/orbitscale/deepsec/node_modules/deepsec/dist/cli.mjs \

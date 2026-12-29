@@ -100,6 +100,8 @@
       "pinned_commit": "631c499e3a5ee0c520d4f68a7f9fe40f66d9b75d",
       "deploy_files": [
         "deploy/deepsec/Dockerfile",
+        "deploy/deepsec/package.json",
+        "deploy/deepsec/package-lock.json",
         "deploy/deepsec/patch-cli.py",
         "deploy/deepsec/README.md",
         "docs/deepsec.md"
@@ -117,6 +119,10 @@
         {
           "file": "deploy/deepsec/Dockerfile",
           "contains": "ARG DEEPSEC_VERSION=2.3.16"
+        },
+        {
+          "file": "deploy/deepsec/package.json",
+          "contains": "\"deepsec\": \"2.3.16\""
         }
       ]
     },
@@ -129,6 +135,8 @@
       "pinned_commit": "a3e3f97d9cf89e4f7bc917ab9bfa0b303ddfa1d2",
       "deploy_files": [
         "deploy/metis/Dockerfile",
+        "deploy/metis/requirements.txt",
+        "deploy/metis/osv-scanner.toml",
         "deploy/metis/docker-compose.yml",
         "deploy/metis/README.md",
         "docs/metis.md"
@@ -146,6 +154,10 @@
         {
           "file": "deploy/metis/Dockerfile",
           "contains": "ARG METIS_REF=metis-v2.2.0"
+        },
+        {
+          "file": "deploy/metis/Dockerfile",
+          "contains": "ARG METIS_COMMIT=a3e3f97d9cf89e4f7bc917ab9bfa0b303ddfa1d2"
         }
       ]
     },
@@ -209,6 +221,8 @@
       "pinned_commit": "0ac7e0ee646a00a29edbd771ef265141e39dc207",
       "deploy_files": [
         "deploy/strix/Dockerfile",
+        "deploy/strix/requirements.txt",
+        "deploy/strix/osv-scanner.toml",
         "cmd/strix-wrapper/main.go",
         "cmd/strix-wrapper/control_driver.py",
         "docker-compose.yml",
@@ -226,7 +240,12 @@
         "STRIX_IMAGE sandbox digest compatibility (ghcr.io/usestrix/strix-sandbox)",
         "LLM usage summary, findings/vulnerabilities, and approval/steering APIs"
       ],
-      "pin_assertions": []
+      "pin_assertions": [
+        {
+          "file": "deploy/strix/requirements.txt",
+          "contains": "strix-agent==1.8.1"
+        }
+      ]
     }
   ]
 }

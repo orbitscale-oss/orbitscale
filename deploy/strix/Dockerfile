@@ -24,9 +24,10 @@ ENV PYTHONUNBUFFERED=1 \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --upgrade pip \
-    && pip install strix-agent \
     && useradd --system --uid 10001 --home-dir /home/orbitscale --create-home orbitscale
+COPY deploy/strix/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+    && rm -f /tmp/requirements.txt
 COPY --from=bridge-build /out/strix-wrapper /usr/local/bin/strix-wrapper
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 RUN mkdir -p /data/tasks /data/home \

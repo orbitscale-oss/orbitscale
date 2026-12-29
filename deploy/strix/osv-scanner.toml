@@ -1,0 +1,22 @@
+# Temporary, scoped ignores for upstream transitive advisories in strix-agent==1.8.1.
+# Re-evaluate whenever deploy/strix/requirements.txt is updated.
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3552"
+effectiveUntil = 2027-03-31
+reason = "Upstream strix-agent==1.8.1 pins cryptography<49,>=48.0.1; tracked for next Strix release"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3553"
+effectiveUntil = 2027-03-31
+reason = "Upstream strix-agent==1.8.1 pins cryptography<49,>=48.0.1; tracked for next Strix release"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3554"
+effectiveUntil = 2027-03-31
+reason = "Upstream strix-agent==1.8.1 pins cryptography<49,>=48.0.1; tracked for next Strix release"
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-03-31
+reason = "Upstream transitive dependency pillow==13.0.0 has no patched PyPI release yet"

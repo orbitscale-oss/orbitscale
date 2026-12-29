@@ -1,0 +1,47 @@
+# Temporary, scoped ignores for unfixed upstream transitive advisories in metis-v2.2.0.
+# Re-evaluate whenever deploy/metis/requirements.txt is updated.
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-311"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency chromadb==1.5.9 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3813"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency chromadb==1.5.9 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3814"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency chromadb==1.5.9 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3815"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency chromadb==1.5.9 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4403"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency orjson==3.13.0 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4404"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency orjson==3.13.0 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4405"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency orjson==3.13.0 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4406"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 dependency orjson==3.13.0 has no patched PyPI release yet"
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-03-31
+reason = "Upstream Metis v2.2.0 transitive dependency pillow==13.0.0 has no patched PyPI release yet"

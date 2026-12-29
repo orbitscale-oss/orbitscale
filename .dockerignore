@@ -12,7 +12,10 @@ tmp/
 coverage.*
 README.md
 docs/
-deploy/
+deploy/*
+!deploy/strix/
+deploy/strix/*
+!deploy/strix/requirements.txt
 web/node_modules
 internal/webui/dist
 web/.vite
