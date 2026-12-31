@@ -355,7 +355,7 @@ export function IntelPage() {
         )}
       </div>
 
-      <div className="rounded-xl border border-border bg-panel p-3 shadow-[0_8px_28px_rgba(0,0,0,0.22)] lg:sticky lg:top-16 lg:z-10">
+      <div className="rounded-xl border border-border bg-panel p-3">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
           <form className="relative min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); setQuery(input.trim()); }}>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-2" />
