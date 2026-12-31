@@ -32,6 +32,7 @@ export function CopyButton({ value, label = "Copy", ...props }: { value: string;
   const [copied, setCopied] = useState(false);
   return (
     <Button
+      type="button"
       variant="ghost"
       size="sm"
       {...props}

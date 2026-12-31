@@ -112,7 +112,7 @@ export function IntelDetailPage() {
           ) : null}
 
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-5">
+            <div className="min-w-0 space-y-5">
               <Card>
                 <CardHeader className="border-b border-border py-4">
                   <div>
@@ -209,7 +209,7 @@ export function IntelDetailPage() {
               ) : null}
             </div>
 
-            <aside className="space-y-4 lg:sticky lg:top-20">
+            <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
               {item.cve_ids.length > 0 ? (
                 <Card className="overflow-hidden">
                   <CardHeader className="border-b border-border py-4">
