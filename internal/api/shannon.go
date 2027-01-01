@@ -108,6 +108,9 @@ func (s *Server) handleCreateShannonTask(w http.ResponseWriter, r *http.Request)
 	req.RulesOfEngagement = s.appendBoundedFrameworkEvasion(
 		req.RulesOfEngagement, "shannon", shannon.MaxRulesOfEngagementChars,
 	)
+	req.Report.Guidance = s.appendBoundedFrameworkNoiseFilter(
+		req.Report.Guidance, shannon.MaxReportGuidanceChars,
+	)
 	if err := s.shannon.ValidateTask(req.TaskRequest); err != nil {
 		writeErr(w, r, http.StatusBadRequest, "shannon_invalid_request", s.shannon.PublicError(err), "")
 		return
@@ -525,6 +528,11 @@ func (s *Server) handleShannonConfig(w http.ResponseWriter, r *http.Request) {
 			req.RulesOfEngagement, "shannon", shannon.MaxRulesOfEngagementChars,
 		)
 	}
+	if !req.ClearReport && strings.TrimSpace(req.Report.Guidance) != "" {
+		req.Report.Guidance = s.appendBoundedFrameworkNoiseFilter(
+			req.Report.Guidance, shannon.MaxReportGuidanceChars,
+		)
+	}
 	if err := s.shannon.ValidateTask(req); err != nil {
 		writeErr(w, r, http.StatusBadRequest, "shannon_config_invalid", s.shannon.PublicError(err), "")
 		return
@@ -566,7 +574,9 @@ func (s *Server) handleShannonConfig(w http.ResponseWriter, r *http.Request) {
 	} else if strings.TrimSpace(req.RulesOfEngagement) != "" {
 		optionPatch["rules_of_engagement"] = strings.TrimSpace(req.RulesOfEngagement)
 	}
-	if req.Report != (shannon.ReportOptions{}) || req.ClearReport {
+	if req.ClearReport {
+		optionPatch["report"] = shannon.ReportOptions{}
+	} else if req.Report != (shannon.ReportOptions{}) {
 		optionPatch["report"] = req.Report
 	}
 	if req.ValidateAuth || req.ValidateModel {

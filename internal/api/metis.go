@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,64 @@ func metisFirstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func metisCommandUsesCustomPrompt(command string) bool {
+	switch strings.ToLower(strings.TrimSpace(command)) {
+	case "review_code", "review_dir", "review_file", "review_patch", "triage", "ask":
+		return true
+	default:
+		return false
+	}
+}
+
+// readMetisRepoPrompt reads an optional repository-local .metis.md file (capped
+// at 64 KiB and confined to repoPath via os.OpenRoot) so passing --custom-prompt
+// for Orbitscale's noise filter never silently drops repository guidance.
+func readMetisRepoPrompt(repoPath string) string {
+	repoPath = strings.TrimSpace(repoPath)
+	if repoPath == "" {
+		return ""
+	}
+	root, err := os.OpenRoot(repoPath)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	file, err := root.Open(".metis.md")
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 64<<10))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func (s *Server) applyMetisNoiseFilter(command, repoPath, goal string, opts *metis.CommandOptions) {
+	if s == nil || !s.cfg.FrameworkNoiseFilter || opts == nil || !metisCommandUsesCustomPrompt(command) {
+		return
+	}
+	customPath := strings.TrimSpace(opts.CustomPrompt)
+	// Skip when the caller pinned a separate workspace custom prompt file path.
+	if customPath != "" && customPath != "prompts/custom.md" {
+		return
+	}
+	parts := make([]string, 0, 3)
+	existing := strings.TrimSpace(opts.CustomPromptContent)
+	if existing != "" {
+		parts = append(parts, existing)
+	} else {
+		if repoPrompt := readMetisRepoPrompt(repoPath); repoPrompt != "" {
+			parts = append(parts, repoPrompt)
+		}
+		if g := strings.TrimSpace(goal); g != "" {
+			parts = append(parts, g)
+		}
+	}
+	opts.CustomPromptContent = s.appendFrameworkNoiseFilter(strings.Join(parts, "\n\n"))
 }
 
 func decodeMetisJSON(r *http.Request, dst any) error {
@@ -317,6 +376,7 @@ func (s *Server) handleCreateMetisTask(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Target) != "" && strings.TrimSpace(opts.Target) == "" {
 		opts.Target = strings.TrimSpace(req.Target)
 	}
+	s.applyMetisNoiseFilter(command, repoPath, req.Goal, &opts)
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = "Metis: " + repository
@@ -1127,6 +1187,10 @@ func (s *Server) metisRetryTask(w http.ResponseWriter, r *http.Request, orgID st
 		return
 	}
 	meta.Command = command
+	if override != nil && strings.TrimSpace(override.CustomPromptContent) != "" && strings.TrimSpace(override.CustomPrompt) == "" && meta.Options.CustomPrompt == "prompts/custom.md" {
+		meta.Options.CustomPrompt = ""
+	}
+	s.applyMetisNoiseFilter(command, meta.RepoPath, meta.Goal, &meta.Options)
 	runReq := metis.RunRequest{
 		TaskID: job.TaskID, OrgID: orgID, Workspace: job.Workspace, RepoPath: meta.RepoPath,
 		Command: command, Target: meta.Target, Question: meta.Question,

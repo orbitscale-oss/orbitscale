@@ -43,6 +43,9 @@ const (
 // MaxRulesOfEngagementChars is the upstream Shannon schema ceiling.
 const MaxRulesOfEngagementChars = maxRulesChars
 
+// MaxReportGuidanceChars is the upstream Shannon schema ceiling for report.guidance.
+const MaxReportGuidanceChars = maxReportGuidance
+
 var safeWorkspaceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$`)
 var safeAgentLogName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 var safeSourceNamespace = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)

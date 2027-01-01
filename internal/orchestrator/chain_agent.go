@@ -17,19 +17,21 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 )
 
 // ChainAgentConfig configures the Pi agent team that evaluates exploit chains.
 type ChainAgentConfig struct {
-	Binary        string
-	WorkspaceRoot string
-	BaseURL       string
-	Model         string
-	APIKey        string
-	ThinkingLevel string
-	Workers       int
-	Timeout       time.Duration
+	Binary             string
+	WorkspaceRoot      string
+	BaseURL            string
+	Model              string
+	APIKey             string
+	ThinkingLevel      string
+	Workers            int
+	Timeout            time.Duration
+	DisableNoiseFilter bool
 }
 
 // ChainAgent orchestrates a Pi planner, parallel Pi workers, and a Pi evaluator.
@@ -433,7 +435,7 @@ func extractJSONText(text string, out any) error {
 	return errors.New("agent response did not contain valid JSON")
 }
 
-func chainWorkspaceBrief(orgID, runID, scopeID string, run *store.OrchestratorRun, traces []store.OrchestratorTraceBundle, findings []store.OrchestratorFinding) string {
+func chainWorkspaceBrief(orgID, runID, scopeID string, run *store.OrchestratorRun, traces []store.OrchestratorTraceBundle, findings []store.OrchestratorFinding, noiseFilter bool) string {
 	goal := ""
 	if run != nil {
 		goal = lookupString(run.Options, "goal")
@@ -498,6 +500,11 @@ func chainWorkspaceBrief(orgID, runID, scopeID string, run *store.OrchestratorRu
 	b.WriteString("- Use findings.json validation_state/verdict/reasoning to evaluate each link. A link contradicted by validation is rejected; an untested link is observed/unknown, not confirmed.\n")
 	b.WriteString("- Status rules: validated only when every required step is confirmed; partially_validated when at least one step is confirmed and none rejected; candidate when observed/unknown only; rejected when any required step is rejected; inconclusive when evidence is insufficient.\n")
 	b.WriteString("- Explain the exploit path, structural flaw, and attacker capability in the summary/thesis.\n")
+	if noiseFilter {
+		b.WriteString("- Do not construct chains from excluded standalone non-security or out-of-scope noise unless an excluded item genuinely enables a real in-scope security or financial impact.\n\n")
+		b.WriteString("## Excluded non-security and out-of-scope classes\n\n")
+		b.WriteString(scanpolicy.Directive() + "\n")
+	}
 	return b.String()
 }
 
@@ -775,7 +782,7 @@ func (a *ChainAgent) prepareWorkspace(ctx context.Context, e *Engine, orgID, run
 	}); err != nil {
 		return "", nil, err
 	}
-	if err := os.WriteFile(filepath.Join(root, "brief.md"), []byte(chainWorkspaceBrief(orgID, runID, scopeID, run, traces, findings)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "brief.md"), []byte(chainWorkspaceBrief(orgID, runID, scopeID, run, traces, findings, !a.cfg.DisableNoiseFilter)), 0o600); err != nil {
 		return "", nil, err
 	}
 	return root, traceFiles, nil

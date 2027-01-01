@@ -268,7 +268,9 @@ func cmdServer(ctx context.Context, args []string) error {
 	if intelRunner != nil {
 		apiServer.SetIntelSyncer(intelRunner)
 	}
-	apiServer.SetOrbverify(orbverify.New(orbverify.ConfigFromEnv(), st, log))
+	orbverifyCfg := orbverify.ConfigFromEnv()
+	orbverifyCfg.DisableNoiseFilter = !cfg.FrameworkNoiseFilter
+	apiServer.SetOrbverify(orbverify.New(orbverifyCfg, st, log))
 	apiServer.SetMetis(metis.New(metis.Config{
 		Binary: cfg.MetisBinary, Venv: cfg.MetisVenv,
 		Container: cfg.MetisContainer, ContainerBinary: cfg.MetisContainerBinary,

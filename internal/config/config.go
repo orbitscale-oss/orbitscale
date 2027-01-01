@@ -220,6 +220,10 @@ type Config struct {
 	// FrameworkEvasion appends detection-hygiene guidance to web-pentest
 	// framework task instructions without changing scope or test coverage.
 	FrameworkEvasion bool
+	// FrameworkNoiseFilter appends Orbitscale's default finding-exclusion
+	// policy to framework scan instructions so common low-signal and
+	// out-of-scope classes are excluded from findings unless chained.
+	FrameworkNoiseFilter bool
 	// FrameworkProxyURL and FrameworkProxyCA configure wrappers that can route
 	// framework target traffic through the Orbitscale egress sanitizer proxy.
 	FrameworkProxyURL string
@@ -410,6 +414,7 @@ func Load() Config {
 		AgentEgressID:            env("ORBITSCALE_AGENT_EGRESS_ID", ""),
 		FrameworkEgressInterface: env("ORBITSCALE_FRAMEWORK_EGRESS_INTERFACE", ""),
 		FrameworkEvasion:         envBool("ORBITSCALE_FRAMEWORK_EVASION", true),
+		FrameworkNoiseFilter:     envBool("ORBITSCALE_FRAMEWORK_NOISE_FILTER", true),
 		FrameworkProxyURL:        env("ORBITSCALE_FRAMEWORK_PROXY_URL", ""),
 		FrameworkProxyCA:         env("ORBITSCALE_FRAMEWORK_PROXY_CA", ""),
 		FrameworkTrafficDir:      env("ORBITSCALE_FRAMEWORK_TRAFFIC_DIR", "/var/lib/orbitscale/framework-traffic"),

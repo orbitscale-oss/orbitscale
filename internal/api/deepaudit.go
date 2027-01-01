@@ -977,7 +977,7 @@ func (s *Server) handleCreateDeepauditTask(w http.ResponseWriter, r *http.Reques
 	payload := map[string]any{}
 	for k, v := range body {
 		switch k {
-		case "scope_id", "repository_id", "repository", "local_repository", "local_path":
+		case "scope_id", "repository_id", "repository", "local_repository", "local_path", "goal":
 			continue
 		default:
 			payload[k] = v
@@ -986,6 +986,9 @@ func (s *Server) handleCreateDeepauditTask(w http.ResponseWriter, r *http.Reques
 	payload["project_id"] = repo.ProjectID
 	if deepauditTrim(payload["name"]) == "" {
 		payload["name"] = "DeepAudit: " + deepauditFirst(repo.Name, repo.ProjectID)
+	}
+	if deepauditTrim(payload["description"]) == "" && deepauditTrim(body["goal"]) != "" {
+		payload["description"] = deepauditTrim(body["goal"])
 	}
 	task, job, ok := s.createDeepauditTaskUpstream(w, r, orgID, scopeID, repo, payload)
 	if !ok {

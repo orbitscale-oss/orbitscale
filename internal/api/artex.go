@@ -164,6 +164,7 @@ func (s *Server) handleCreateArtexTask(w http.ResponseWriter, r *http.Request) {
 		goal += " Target: " + scope.Domain + ". Success: record every discovered asset, endpoint, and finding in ARTEX."
 	}
 	goal = s.appendFrameworkEvasion(goal, "artex")
+	goal = s.appendFrameworkNoiseFilter(goal)
 	if req.TargetGate == nil {
 		req.TargetGate = boolPtr(false)
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/orbitscale-oss/orbitscale/internal/config"
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 	"github.com/orbitscale-oss/orbitscale/internal/strix"
 	"github.com/orbitscale-oss/orbitscale/internal/strixsync"
@@ -136,7 +137,7 @@ func TestStrixAPIScopeGatesKillSwitchAndPrivateResponse(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := New(st, config.Config{
 		Addr: "127.0.0.1:0", MaxScanHosts: 100, DefaultRateLimit: 6000,
-		PublicURL: "http://orbitscale.test", FrameworkEvasion: true,
+		PublicURL: "http://orbitscale.test", FrameworkEvasion: true, FrameworkNoiseFilter: true,
 	}, log)
 	client := strix.New(strix.Config{BaseURL: upstream.URL, Token: bridgeToken, Timeout: 5 * time.Second})
 	srv.SetStrix(client, &strixsync.Syncer{Client: client, Store: st, Log: log})
@@ -238,6 +239,8 @@ func TestStrixAPIScopeGatesKillSwitchAndPrivateResponse(t *testing.T) {
 	}
 	if instruction, _ := createInstruction.Load().(string); !strings.Contains(instruction, "Detection hygiene") || !strings.Contains(instruction, "Strix:") {
 		t.Fatalf("Strix instruction missing evasion directive: %q", instruction)
+	} else if !strings.Contains(instruction, scanpolicy.Header) {
+		t.Fatalf("Strix instruction missing noise filter directive: %q", instruction)
 	}
 	encoded, _ = json.Marshal(body)
 	for _, forbidden := range []string{upstream.URL, strings.TrimPrefix(upstream.URL, "http://"), bridgeToken} {
