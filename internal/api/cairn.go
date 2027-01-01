@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/orbitscale-oss/orbitscale/internal/cairn"
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 )
 
@@ -117,7 +118,7 @@ func (s *Server) handleCreateCairnTask(w http.ResponseWriter, r *http.Request) {
 		goal = "Map the authorized external attack surface of " + scope.Domain +
 			", confirm exposure results, and preserve each confirmed fact in the Cairn graph. Stay inside the authorized scope."
 	}
-	hints := make([]cairn.HintInput, 0, len(req.Hints)+2)
+	hints := make([]cairn.HintInput, 0, len(req.Hints)+4)
 	hints = append(hints,
 		cairn.HintInput{Content: "Authorized scope is limited to " + scope.Domain + " and its subdomains.", Creator: "orbitscale"},
 		cairn.HintInput{Content: "Record only objective, reproducible facts. Do not claim a vulnerability without evidence.", Creator: "orbitscale"},
@@ -125,6 +126,18 @@ func (s *Server) handleCreateCairnTask(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.FrameworkEvasion {
 		hints = append(hints, cairn.HintInput{
 			Content: s.appendFrameworkEvasion("", "cairn"), Creator: "orbitscale",
+		})
+	}
+	hasNoiseFilterHint := false
+	for _, hint := range req.Hints {
+		if strings.Contains(hint.Content, scanpolicy.Header) {
+			hasNoiseFilterHint = true
+			break
+		}
+	}
+	if s.cfg.FrameworkNoiseFilter && !hasNoiseFilterHint {
+		hints = append(hints, cairn.HintInput{
+			Content: s.appendFrameworkNoiseFilter(""), Creator: "orbitscale",
 		})
 	}
 	for _, hint := range req.Hints {

@@ -18,6 +18,7 @@ import (
 	"github.com/orbitscale-oss/orbitscale/internal/artex"
 	"github.com/orbitscale-oss/orbitscale/internal/artexsync"
 	"github.com/orbitscale-oss/orbitscale/internal/config"
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 )
 
@@ -175,7 +176,7 @@ func TestArtexAPIIsTenantScopedRedactedAndSafetyGated(t *testing.T) {
 	defer upstreamServer.Close()
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := New(st, config.Config{Addr: "127.0.0.1:0", MaxScanHosts: 100, DefaultRateLimit: 6000, FrameworkEvasion: true}, log)
+	srv := New(st, config.Config{Addr: "127.0.0.1:0", MaxScanHosts: 100, DefaultRateLimit: 6000, FrameworkEvasion: true, FrameworkNoiseFilter: true}, log)
 	client := artex.New(artex.Config{BaseURL: upstreamServer.URL, Token: "bridge-token", HTTP: upstreamServer.Client()})
 	srv.SetArtex(client, &artexsync.Syncer{Client: client, Store: st, Log: log})
 	ts := httptest.NewServer(srv.Handler())
@@ -312,6 +313,9 @@ func TestArtexAPIIsTenantScopedRedactedAndSafetyGated(t *testing.T) {
 	}
 	if !strings.Contains(createdGoal, "Detection hygiene") || !strings.Contains(createdGoal, "ARTEX:") {
 		t.Fatalf("ARTEX goal missing evasion directive: %q", createdGoal)
+	}
+	if !strings.Contains(createdGoal, scanpolicy.Header) {
+		t.Fatalf("ARTEX goal missing noise filter directive: %q", createdGoal)
 	}
 }
 

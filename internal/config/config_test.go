@@ -72,12 +72,20 @@ func TestFrameworkEgressInterfaceConfig(t *testing.T) {
 
 func TestFrameworkEvasionConfig(t *testing.T) {
 	t.Setenv("ORBITSCALE_FRAMEWORK_EVASION", "")
+	t.Setenv("ORBITSCALE_FRAMEWORK_NOISE_FILTER", "")
 	if cfg := Load(); !cfg.FrameworkEvasion {
 		t.Fatal("framework evasion should default to enabled")
 	}
+	if cfg := Load(); !cfg.FrameworkNoiseFilter {
+		t.Fatal("framework noise filter should default to enabled")
+	}
 	t.Setenv("ORBITSCALE_FRAMEWORK_EVASION", "false")
+	t.Setenv("ORBITSCALE_FRAMEWORK_NOISE_FILTER", "false")
 	if cfg := Load(); cfg.FrameworkEvasion {
 		t.Fatal("framework evasion should honor explicit false")
+	}
+	if cfg := Load(); cfg.FrameworkNoiseFilter {
+		t.Fatal("framework noise filter should honor explicit false")
 	}
 }
 

@@ -17,18 +17,19 @@ import (
 
 // Config controls the Orbitscale Verify Pi agents.
 type Config struct {
-	Binary           string
-	WorkspaceRoot    string
-	BaseURL          string
-	Model            string
-	APIKey           string
-	ThinkingLevel    string
-	Concurrency      int
-	MaxGlobalWorkers int
-	Timeout          time.Duration
-	WorkerTimeout    time.Duration
-	MaxCostUSD       float64
-	RepoRoots        map[string]string
+	Binary             string
+	WorkspaceRoot      string
+	BaseURL            string
+	Model              string
+	APIKey             string
+	ThinkingLevel      string
+	Concurrency        int
+	MaxGlobalWorkers   int
+	Timeout            time.Duration
+	WorkerTimeout      time.Duration
+	MaxCostUSD         float64
+	RepoRoots          map[string]string
+	DisableNoiseFilter bool
 }
 
 func env(key, fallback string) string {
@@ -77,6 +78,21 @@ func envDuration(key string, fallback time.Duration) time.Duration {
 	return d
 }
 
+func envBool(key string, fallback bool) bool {
+	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if value == "" {
+		return fallback
+	}
+	switch value {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}
+
 // ConfigFromEnv builds the verification harness config from ORBITSCALE_ORBVERIFY_*.
 func ConfigFromEnv() Config {
 	apiKey := ""
@@ -107,6 +123,7 @@ func ConfigFromEnv() Config {
 			"deepaudit": env("ORBITSCALE_DEEPAUDIT_REPO_ROOT", "/var/lib/orbitscale/deepaudit/repos"),
 			"metis":     env("ORBITSCALE_METIS_REPO_ROOT", "/var/lib/orbitscale/metis/repos"),
 		},
+		DisableNoiseFilter: !envBool("ORBITSCALE_FRAMEWORK_NOISE_FILTER", true),
 	}
 }
 

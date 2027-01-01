@@ -300,13 +300,14 @@ func (s *Server) handleCreateDeepsecTask(w http.ResponseWriter, r *http.Request)
 	if goal == "" {
 		goal = "Perform a deep, source-backed security review of the repository and report only reproducible, code-confirmed vulnerabilities."
 	}
+	promptGoal := s.appendFrameworkNoiseFilter(goal)
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = "DeepSec: " + repository
 	}
 	randPart := strings.ReplaceAll(uuid.NewString(), "-", "")[:6]
 	taskID := "deepsec-" + time.Now().UTC().Format("20060102t150405") + "-" + randPart
-	workspace, err := s.deepsec.PrepareWorkspace(orgID, taskID, name, repoPath, goal, repository)
+	workspace, err := s.deepsec.PrepareWorkspace(orgID, taskID, name, repoPath, promptGoal, repository)
 	if err != nil {
 		s.log.Error("DeepSec workspace preparation failed", "error", err, "org_id", orgID)
 		writeErr(w, r, http.StatusInternalServerError, "deepsec_workspace_failed", "DeepSec workspace could not be prepared", "")

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 	"github.com/orbitscale-oss/orbitscale/internal/strix"
 )
@@ -297,7 +298,15 @@ func (s *Server) handleCreateStrixTask(w http.ResponseWriter, r *http.Request) {
 	if instruction == "" && strings.TrimSpace(req.InstructionFile) == "" {
 		instruction = "Map the authorized external attack surface, validate exploitable vulnerabilities, and record every asset and finding. Do not test hosts outside the supplied targets."
 	}
-	instruction = s.appendFrameworkEvasion(instruction, "strix")
+	if instruction == "" && strings.TrimSpace(req.InstructionFile) != "" {
+		req.InstructionFile = s.appendFrameworkEvasion(req.InstructionFile, "strix")
+		req.InstructionFile = s.appendFrameworkNoiseFilter(req.InstructionFile)
+	} else {
+		instruction = s.appendFrameworkEvasion(instruction, "strix")
+		if !strings.Contains(req.InstructionFile, scanpolicy.Header) {
+			instruction = s.appendFrameworkNoiseFilter(instruction)
+		}
+	}
 	if req.TimeoutSeconds < 0 {
 		writeErr(w, r, http.StatusBadRequest, "invalid_timeout", "timeout_seconds cannot be negative", "")
 		return

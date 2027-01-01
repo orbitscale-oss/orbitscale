@@ -14,6 +14,7 @@ import (
 	"github.com/orbitscale-oss/orbitscale/internal/cairn"
 	"github.com/orbitscale-oss/orbitscale/internal/cairnsync"
 	"github.com/orbitscale-oss/orbitscale/internal/config"
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 )
 
@@ -162,14 +163,21 @@ func TestCairnAPIFactGraphRedactionAndTenantIsolation(t *testing.T) {
 	}
 	select {
 	case created := <-projectReqCh:
-		found := false
+		foundEvasion := false
+		foundNoiseFilter := false
 		for _, hint := range created.Hints {
 			if strings.Contains(hint.Content, "Detection hygiene") && strings.Contains(hint.Content, "Cairn:") {
-				found = true
+				foundEvasion = true
+			}
+			if strings.Contains(hint.Content, scanpolicy.Header) {
+				foundNoiseFilter = true
 			}
 		}
-		if !found {
+		if !foundEvasion {
 			t.Fatalf("Cairn hints missing evasion directive: %+v", created.Hints)
+		}
+		if !foundNoiseFilter {
+			t.Fatalf("Cairn hints missing noise filter directive: %+v", created.Hints)
 		}
 	default:
 		t.Fatal("Cairn project create request was not captured")
@@ -300,6 +308,6 @@ func srvConfigForCairn(t *testing.T) config.Config {
 	t.Helper()
 	return config.Config{
 		Addr: "127.0.0.1:0", MaxScanHosts: 100, DefaultRateLimit: 6000,
-		PublicURL: "http://orbitscale.test", FrameworkEvasion: true,
+		PublicURL: "http://orbitscale.test", FrameworkEvasion: true, FrameworkNoiseFilter: true,
 	}
 }

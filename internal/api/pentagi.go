@@ -132,6 +132,7 @@ func (s *Server) handleCreatePentagiTask(w http.ResponseWriter, r *http.Request)
 			". Discover real assets, services, endpoints, and security-relevant findings."
 	}
 	goal = s.appendFrameworkEvasion(goal, "pentagi")
+	goal = s.appendFrameworkNoiseFilter(goal)
 	input, storedInstruction, options := composePentagiInput(req, goal, target, scope.ID, provider)
 	options["mode"] = mode
 	options["use_agents"] = req.UseAgents

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 )
 
 const (
@@ -40,7 +42,7 @@ func (c *Client) status(cb Callbacks, status, phase, lastError string, summary m
 	}
 }
 
-func verifyBrief(req RunRequest, traceCount int, candidates []Candidate, model string) string {
+func verifyBrief(req RunRequest, traceCount int, candidates []Candidate, model string, noiseFilter bool) string {
 	goal := strings.TrimSpace(req.Goal)
 	if goal == "" {
 		goal = "Independently verify every framework finding for reachability, exploitability, falsification, and targeted remediation."
@@ -60,13 +62,25 @@ func verifyBrief(req RunRequest, traceCount int, candidates []Candidate, model s
 	b.WriteString("## Verification methodology\n\n")
 	b.WriteString("1. **Inspect primary evidence first.** Read the cited repository lines (`repos/`), hydrated trace events (`trace_events.jsonl`), and any `active_check.json` before forming a verdict.\n")
 	b.WriteString("2. **Trace attacker-controlled input forward.** Establish the concrete entry point, production path, authorization/validation controls, and security-sensitive sink.\n")
-	b.WriteString("3. **Actively attempt falsification.** Look for auth/authz guards, sanitization, encoding, unreachable/dead code, safe defaults, or contradicted claims. Mark contradicted or non-security claims `false_positive`.\n")
+	if noiseFilter {
+		b.WriteString("3. **Actively attempt falsification.** Look for auth/authz guards, sanitization, encoding, unreachable/dead code, safe defaults, or contradicted claims. Mark contradicted, non-security, or excluded out-of-scope claims `false_positive` unless chained into demonstrated security or financial impact.\n")
+	} else {
+		b.WriteString("3. **Actively attempt falsification.** Look for auth/authz guards, sanitization, encoding, unreachable/dead code, safe defaults, or contradicted claims. Mark contradicted or non-security claims `false_positive`.\n")
+	}
 	b.WriteString("4. **Hard evidence gate (enforced in code).** Every `evidence_ref` is checked against `repos/`, `trace_events.jsonl`, or `active_check.json`. Any `confirmed` verdict without a verified source/trace/live citation is automatically downgraded to `likely`.\n")
 	b.WriteString("5. **Quote exact excerpts.** Copy exact short lines from files you actually read in `evidence_refs`.\n\n")
+	if noiseFilter {
+		b.WriteString("## Excluded non-security and out-of-scope classes\n\n")
+		b.WriteString(scanpolicy.Directive() + "\n\n")
+	}
 	b.WriteString("## Verdict & rubric schemas\n\n")
 	b.WriteString("- `confirmed`: concrete verified evidence in `repos/`, `trace_events.jsonl`, or `active_check.json` with a realistic attacker path and no observed blocker.\n")
 	b.WriteString("- `likely`: strong support, but a runtime/environment proof is missing.\n")
-	b.WriteString("- `false_positive`: contradicted by code/trace evidence, unreachable, or mitigated.\n")
+	if noiseFilter {
+		b.WriteString("- `false_positive`: contradicted by code/trace evidence, unreachable, mitigated, or matches an excluded out-of-scope/non-security class without a demonstrated impact chain.\n")
+	} else {
+		b.WriteString("- `false_positive`: contradicted by code/trace evidence, unreachable, or mitigated.\n")
+	}
 	b.WriteString("- `inconclusive`: insufficient evidence to confirm or reject.\n\n")
 	b.WriteString("Worker (`workers/<candidate-id>.json`):\n```json\n{\"candidate_id\":\"candidate-0001\",\"verdict\":\"confirmed|likely|false_positive|inconclusive\",\"confidence\":0,\"exploitability\":\"proven|high|conditional|theoretical|none\",\"summary\":\"concise explanation\",\"attacker_path\":\"entry -> path -> sink\",\"falsification\":\"blockers checked\",\"missing_evidence\":\"\",\"remediation\":\"targeted fix\",\"report\":\"markdown report\",\"poc\":\"safe reproduction steps\",\"rubric\":[{\"id\":\"entry\",\"check\":\"Untrusted attacker entry point established\",\"status\":\"pass|fail|not_applicable|unverifiable\",\"evidence_ref\":\"path:line\",\"notes\":\"...\"}],\"evidence_refs\":[{\"source\":\"candidate-0001\",\"file_path\":\"repos/.../file.go\",\"line\":42,\"excerpt\":\"exact short quote from file\"}],\"data\":{}}\n```\n")
 	b.WriteString("Evaluator (`results.json`):\n```json\n{\"findings\":[{\"candidate_ids\":[\"candidate-0001\"],\"title\":\"...\",\"severity\":\"critical|high|medium|low|info\",\"vuln_class\":\"...\",\"cwe\":\"CWE-...\",\"repository\":\"...\",\"file_path\":\"...\",\"verdict\":\"confirmed|likely|false_positive|inconclusive\",\"confidence\":0,\"exploitability\":\"...\",\"summary\":\"...\",\"attacker_path\":\"...\",\"falsification\":\"...\",\"missing_evidence\":\"...\",\"remediation\":\"...\",\"report\":\"markdown\",\"poc\":\"markdown\",\"rubric\":[],\"evidence_refs\":[]}]}\n```\n")
@@ -480,7 +494,7 @@ func (c *Client) run(ctx context.Context, req RunRequest, cb Callbacks) error {
 			"org_id": req.OrgID, "scope_id": req.ScopeID, "task_id": req.TaskID,
 			"model": c.cfg.Model, "source_traces": traceCount, "candidates": 0,
 		})
-		_ = os.WriteFile(filepath.Join(root, "brief.md"), []byte(verifyBrief(req, traceCount, candidates, c.cfg.Model)), 0o600)
+		_ = os.WriteFile(filepath.Join(root, "brief.md"), []byte(verifyBrief(req, traceCount, candidates, c.cfg.Model, !c.cfg.DisableNoiseFilter)), 0o600)
 		summary["findings"] = 0
 		summary["verdicts"] = map[string]int{}
 		summary["note"] = "No framework findings matched the selected scope and filters."
@@ -561,7 +575,7 @@ func (c *Client) run(ctx context.Context, req RunRequest, cb Callbacks) error {
 	if err := writeJSONFile(filepath.Join(root, "manifest.json"), manifest); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(root, "brief.md"), []byte(verifyBrief(req, traceCount, candidates, c.cfg.Model)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "brief.md"), []byte(verifyBrief(req, traceCount, candidates, c.cfg.Model, !c.cfg.DisableNoiseFilter)), 0o600); err != nil {
 		return err
 	}
 

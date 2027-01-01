@@ -9,8 +9,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 )
+
+func TestVerifyBriefIncludesNoiseExclusionPolicy(t *testing.T) {
+	enabled := verifyBrief(RunRequest{OrgID: "org-1", ScopeID: "scope-1", TaskID: "task-1"}, 2, nil, "gpt-4o-mini", true)
+	if !strings.Contains(enabled, scanpolicy.Header) {
+		t.Fatalf("verifyBrief missing noise exclusion header: %s", enabled)
+	}
+	if !strings.Contains(enabled, "Missing HTTP security headers") || !strings.Contains(enabled, "Open redirects") {
+		t.Fatalf("verifyBrief missing excluded classes: %s", enabled)
+	}
+	disabled := verifyBrief(RunRequest{OrgID: "org-1", ScopeID: "scope-1", TaskID: "task-1"}, 2, nil, "gpt-4o-mini", false)
+	if strings.Contains(disabled, scanpolicy.Header) {
+		t.Fatalf("verifyBrief should omit noise exclusion header when disabled: %s", disabled)
+	}
+	t.Setenv("ORBITSCALE_FRAMEWORK_NOISE_FILTER", "false")
+	if cfg := ConfigFromEnv(); !cfg.DisableNoiseFilter {
+		t.Fatal("ConfigFromEnv should respect ORBITSCALE_FRAMEWORK_NOISE_FILTER=false")
+	}
+	t.Setenv("ORBITSCALE_FRAMEWORK_NOISE_FILTER", "")
+	if cfg := ConfigFromEnv(); cfg.DisableNoiseFilter {
+		t.Fatal("ConfigFromEnv should enable noise filter by default")
+	}
+}
 
 func TestNormalizeVerdictAndConfidence(t *testing.T) {
 	cases := map[string]string{

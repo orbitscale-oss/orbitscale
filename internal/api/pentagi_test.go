@@ -16,6 +16,7 @@ import (
 	"github.com/orbitscale-oss/orbitscale/internal/config"
 	"github.com/orbitscale-oss/orbitscale/internal/pentagi"
 	"github.com/orbitscale-oss/orbitscale/internal/pentagisync"
+	"github.com/orbitscale-oss/orbitscale/internal/scanpolicy"
 	"github.com/orbitscale-oss/orbitscale/internal/store"
 )
 
@@ -175,8 +176,9 @@ func TestPentagiAPIApprovalDetailAndSecretBoundary(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := New(st, config.Config{
-		FrameworkEvasion: true,
-		Addr:             "127.0.0.1:0", MaxScanHosts: 100, DefaultRateLimit: 6000,
+		FrameworkEvasion:     true,
+		FrameworkNoiseFilter: true,
+		Addr:                 "127.0.0.1:0", MaxScanHosts: 100, DefaultRateLimit: 6000,
 		PublicURL: "http://orbitscale.test",
 	}, log)
 	client := pentagi.New(pentagi.Config{BaseURL: upstreamServer.URL, Token: "test-token", Timeout: 5 * time.Second})
@@ -249,6 +251,9 @@ func TestPentagiAPIApprovalDetailAndSecretBoundary(t *testing.T) {
 	inputMu.Unlock()
 	if !strings.Contains(createdInput, "Detection hygiene") || !strings.Contains(createdInput, "PentAGI:") {
 		t.Fatalf("PentAGI input missing evasion directive: %q", createdInput)
+	}
+	if !strings.Contains(createdInput, scanpolicy.Header) {
+		t.Fatalf("PentAGI input missing noise filter directive: %q", createdInput)
 	}
 	var storedAssetData, storedFindingEvidence string
 	if err := st.Pool.QueryRow(ctx, `

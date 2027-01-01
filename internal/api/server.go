@@ -125,6 +125,7 @@ func New(st *store.Store, cfg config.Config, log *slog.Logger) *Server {
 			Binary: cfg.ChainBinary, WorkspaceRoot: cfg.ChainWorkspaceRoot,
 			BaseURL: cfg.ChainBaseURL, Model: cfg.ChainModel, APIKey: cfg.ChainAPIKey,
 			ThinkingLevel: cfg.ChainThinkingLevel, Workers: cfg.ChainWorkers, Timeout: cfg.ChainTimeout,
+			DisableNoiseFilter: !cfg.FrameworkNoiseFilter,
 		})
 	}
 	s.routes()
